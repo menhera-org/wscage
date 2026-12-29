@@ -20,7 +20,7 @@ jobs:
         # The oldest supported version, see rust-version in Cargo.toml.
         toolchain: ["1.89", stable]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt,clippy
       - run: rustup default ${{ matrix.toolchain }}
       - run: cargo test --workspace --all-features --locked
@@ -32,7 +32,7 @@ jobs:
   features:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cargo build --locked
       - run: cargo build --locked --features server
       - run: cargo build --locked --no-default-features --features server
@@ -42,25 +42,32 @@ jobs:
   client-macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cargo test --locked --package wscage-client --package wscage-protocol
       - run: cargo build --locked
 
   musl:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - { target: x86_64-unknown-linux-musl, features: server }
-          - { target: aarch64-unknown-linux-musl, features: server }
-          - { target: riscv64gc-unknown-linux-musl, features: server }
+          - { target: x86_64-unknown-linux-musl, features: server, build: cross build }
+          - { target: aarch64-unknown-linux-musl, features: server, build: cross build }
+          # cross has no image for this target.
+          - { target: riscv64gc-unknown-linux-musl, features: server, build: cargo zigbuild }
           # The server does not support 32-bit systems.
-          - { target: armv7-unknown-linux-musleabihf, features: "" }
+          - { target: armv7-unknown-linux-musleabihf, features: "", build: cross build }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup target add ${{ matrix.target }}
-      - run: cargo install --locked cross
-      - run: cross build --release --locked --target ${{ matrix.target }} --features "${{ matrix.features }}"
+      - if: matrix.build == 'cross build'
+        run: cargo install --locked cross
+      - if: matrix.build == 'cargo zigbuild'
+        uses: mlugg/setup-zig@v2
+      - if: matrix.build == 'cargo zigbuild'
+        run: cargo install --locked cargo-zigbuild
+      - run: ${{ matrix.build }} --release --locked --target ${{ matrix.target }} --features "${{ matrix.features }}"
       - name: The programs are static
         run: |
           for f in target/${{ matrix.target }}/release/wscage target/${{ matrix.target }}/release/wscaged; do
@@ -70,7 +77,7 @@ jobs:
   fuzz:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install nightly --profile minimal
       - run: cargo install --locked cargo-fuzz
       - run: |
@@ -84,7 +91,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cargo build --release --locked --features server
       - run: cargo test --locked --features server --test e2e --no-run
       - run: |
