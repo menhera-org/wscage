@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # The oldest supported version, see rust-version in Cargo.toml.
+        toolchain: ["1.89", stable]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt,clippy
+      - run: rustup default ${{ matrix.toolchain }}
+      - run: cargo test --workspace --all-features --locked
+      - if: matrix.toolchain == 'stable'
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+  features:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --locked
+      - run: cargo build --locked --features server
+      - run: cargo build --locked --no-default-features --features server
+      - name: The packaged server has no installer
+        run: "! target/debug/wscaged install-systemd --help"
+
+  client-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked --package wscage-client --package wscage-protocol
+      - run: cargo build --locked
+
+  musl:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, features: server }
+          - { target: aarch64-unknown-linux-musl, features: server }
+          - { target: riscv64gc-unknown-linux-musl, features: server }
+          # The server does not support 32-bit systems.
+          - { target: armv7-unknown-linux-musleabihf, features: "" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo install --locked cross
+      - run: cross build --release --locked --target ${{ matrix.target }} --features "${{ matrix.features }}"
+      - name: The programs are static
+        run: |
+          for f in target/${{ matrix.target }}/release/wscage target/${{ matrix.target }}/release/wscaged; do
+            [ ! -e "$f" ] || ! readelf -lW "$f" | grep INTERP || exit 1
+          done
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo install --locked cargo-fuzz
+      - run: |
+          for t in message streams text server; do
+            cargo +nightly fuzz run "$t" -- -max_total_time=60 -max_len=4096
+          done
+
+  # Changes accounts, routes and sysctls. The runner is discarded afterwards. Started by hand,
+  # because the kernel of the runner decides whether cages work there.
+  end-to-end:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --locked --features server
+      - run: cargo test --locked --features server --test e2e --no-run
+      - run: |
+          test=$(ls -t target/debug/deps/e2e-* | grep -v '\.d$' | head -n 1)
+          sudo WSCAGE_PRIVILEGED_TESTS=1 WSCAGE_BIN_DIR="$PWD/target/release" "$test"

@@ -1,0 +1,182 @@
+.TH WSCAGE 1 2026-12-29 "wscage 0.1.0" "User Commands"
+.SH NAME
+wscage \- disposable terminals and TCP forwarding over untrusted WebSockets
+.SH SYNOPSIS
+.B wscage
+.RI [ options ]
+.IR UUID @ HOST [: PORT ]
+.br
+.B wscage terminal
+.RI [ options ]
+.I gateway
+.br
+.B wscage proxy
+.RI [ options ]
+.I gateway destination
+.br
+.B wscage mux
+.RI [ options ]
+.I gateway
+.br
+.B wscage keygen
+.RB [ \-\-comment
+.IR text ]
+.RI [ name ]
+.br
+.B wscage public\-key
+.RB [ \-\-base64 ]
+.RI [ name ]
+.br
+.B wscage fingerprint
+.RI [ name ]
+.br
+.B wscage trust\-gateway
+.RB [ \-\-rotate
+.RI [ days ]]
+.I gateway
+.SH DESCRIPTION
+.B wscage
+connects to a
+.BR wscaged (8)
+gateway through a WebSocket. Client and gateway authenticate each other with signing keys and
+encrypt all data inside the WebSocket, so that an HTTPS proxy between them can neither read nor
+change it.
+.PP
+The
+.I UUID
+selects a profile of the gateway. A
+.I gateway
+is an address of the form
+.IR UUID @ HOST [: PORT ],
+a WebSocket URL with the standard path, or the name of an entry in
+.IR config.toml .
+The first form of the command, without a subcommand, accepts only the first two.
+.SH COMMANDS
+.TP
+.B terminal
+Open a shell in a new cage. Its files, processes and network address disappear when it ends.
+.TP
+.B proxy
+Connect standard input and output to
+.IR destination ,
+which is
+.IR name : port ,
+.IR IPv4 : port
+or
+.RI [ IPv6 ]: port .
+The gateway resolves names. They must be fully qualified.
+.TP
+.B mux
+Hold one connection in the foreground and share it with other invocations that use
+.BR \-\-mux .
+.TP
+.B keygen
+Create a key pair, named
+.B default
+if no name is given, and print the public key line for the administrator of the gateway. Existing
+files are never replaced.
+.TP
+.B public\-key
+Print the saved public key line again.
+.TP
+.B fingerprint
+Print the SHA-256 fingerprint of a public key.
+.TP
+.B trust\-gateway
+Read the public key line of a gateway from standard input and pin it to the UUID.
+.SH OPTIONS
+Options may also follow the operands.
+.TP
+.BI \-\-home " dir"
+Use this directory instead of
+.IR ~/.wscage .
+It is created with mode 0700 when something is first written to it.
+.TP
+.BI \-\-config " path"
+Read settings from this file instead of
+.IR config.toml .
+Keys and pins stay in the directory.
+.SS Connection options
+.TP
+.B \-\-no\-tls
+Use an unencrypted WebSocket and port 10987 by default. The encryption between client and gateway
+remains.
+.TP
+.BI \-\-identity " name"
+Use this key pair.
+.TP
+.B \-\-ask\-tofu
+If the gateway is unknown, show its fingerprint and ask whether to trust it.
+.TP
+.B \-\-tofu
+Trust an unknown gateway without asking. An attacker on the path of the first connection can take
+the place of the gateway. Neither option accepts a changed key.
+.TP
+.BI \-\-forward\-proxy " url"
+Connect through this proxy, or directly if the value is
+.BR direct .
+The schemes are http, https, socks5 (names are resolved locally) and socks5h (by the proxy).
+.TP
+.B \-\-mux
+Use the connection of a running
+.BR "wscage mux" .
+.SS Options of single commands
+.TP
+.BI \-\-comment " text"
+Label in the public key line, by default
+.IR user @ host .
+.TP
+.B \-\-base64
+Print only the key itself.
+.TP
+.BR \-\-rotate " [\fIdays\fR]"
+Add a replacement key, and let the pins that exist expire after this many days, 30 by default.
+.SH EXIT STATUS
+A terminal returns the status of its shell, or 128 plus the number of the signal that ended it. A
+connection that fails returns 255. The other commands return 1 on failure.
+.SH ENVIRONMENT
+.TP
+.B WSCAGE_HOME
+Directory to use instead of
+.IR ~/.wscage .
+.B \-\-home
+takes precedence.
+.TP
+.BR wss_proxy ", " ws_proxy ", " https_proxy ", " http_proxy ", " all_proxy ", " no_proxy
+Forward proxy and its exceptions, in lower or upper case. A connection with TLS uses the first of
+wss_proxy, https_proxy, http_proxy and all_proxy that is set. One without TLS uses the first of
+ws_proxy, http_proxy and all_proxy.
+.SH FILES
+.TP
+.IR ~/.wscage/ name .wscage.priv ", " ~/.wscage/ name .wscage.pub
+Key pairs.
+.TP
+.I ~/.wscage/known_gateways
+Pinned keys of gateways.
+.TP
+.I ~/.wscage/config.toml
+Optional settings.
+.SH EXAMPLES
+First use, with a key line from the administrator in
+.IR gateway.pub :
+.PP
+.nf
+.RS
+wscage keygen
+wscage trust-gateway 6d725cab-d0e2-4a53-81f7-2985417b6140@edge.example.org < gateway.pub
+wscage 6d725cab-d0e2-4a53-81f7-2985417b6140@edge.example.org
+.RE
+.fi
+.PP
+In
+.BR ssh_config (5):
+.PP
+.nf
+.RS
+Host build.example.org
+    ProxyCommand wscage proxy 6d725cab-d0e2-4a53-81f7-2985417b6140@edge.example.org '%h:%p'
+.RE
+.fi
+.SH SEE ALSO
+.BR ssh (1),
+.BR wscaged (8)

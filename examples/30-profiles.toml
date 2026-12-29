@@ -1,0 +1,28 @@
+# Two profiles that share a listener and an outbound endpoint in named network namespaces.
+# Install as /etc/wscaged.toml.d/30-profiles.toml, mode 0600, and restart the server.
+
+[ingress.public]
+netns = "edge"
+bind_interface = "en-front"
+port = 10987
+
+[egress.wan]
+netns = "transit"
+bind_interface = "en-wan"
+bind_address = "::"
+
+[profile.ops]
+uuid = "1305738d-2ad1-4e22-b8b4-69bbacd7ff48"
+ingress = { endpoint = "public" }
+egress = { endpoint = "wan", allow = ["0.0.0.0/0", "::/0"] }
+
+[profile.automation]
+uuid = "9ceb59b4-15e3-4f2d-99d0-4091f1b87060"
+ingress = { endpoint = "public" }
+egress = { endpoint = "wan", allow = ["0.0.0.0/0", "::/0"], deny = ["10.0.0.0/8"] }
+
+[principal.operator]
+profiles = ["ops", "automation"]
+
+[principal.agent]
+profiles = ["automation"]

@@ -1,0 +1,35 @@
+Source: wscage
+Section: net
+Priority: optional
+Maintainer: metastable-void <mori@menhera.ad.jp>
+Build-Depends: debhelper-compat (= 13), cargo (>= 1.89), rustc (>= 1.89), musl-tools
+Rules-Requires-Root: no
+Standards-Version: 4.7.2
+Homepage: https://github.com/menhera-org/wscage
+Vcs-Git: https://github.com/menhera-org/wscage.git
+Vcs-Browser: https://github.com/menhera-org/wscage
+
+Package: wscage
+Architecture: amd64 arm64
+Depends: ${misc:Depends}
+Suggests: openssh-client
+Description: disposable terminals and TCP forwarding over WebSockets - client
+ wscage opens terminals and TCP streams through a wscaged gateway. It works
+ through HTTP reverse proxies that nobody has to trust: client and gateway
+ authenticate each other and encrypt all data inside the WebSocket.
+ .
+ It also works as an OpenSSH ProxyCommand.
+
+Package: wscaged
+Architecture: amd64 arm64
+Depends: passwd, ${misc:Depends}, ${shlibs:Depends}
+Suggests: wscage
+Description: disposable terminals and TCP forwarding over WebSockets - server
+ wscaged gives every terminal its own cage: a shell without privileges in fresh
+ namespaces, with its own network address, resource limits and private files
+ that disappear when the terminal closes. It also forwards TCP streams to
+ destinations that its policy allows.
+ .
+ Installing this package creates the gateway's identity and starts the service
+ on the loopback interface. It accepts no sessions before an administrator
+ sets the site's addresses and enrolls a client key.

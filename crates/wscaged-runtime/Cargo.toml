@@ -1,0 +1,22 @@
+[package]
+name = "wscaged-runtime"
+description = "Privileged supervisor of the wscage server: configuration, policy, cages and lifecycle"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "mount", "net", "pipe", "process", "system", "termios", "thread", "time"] }
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+wscage-protocol.workspace = true
+wscaged-linux.workspace = true
+zeroize = { workspace = true, features = ["serde"] }
+
+[lints]
+workspace = true

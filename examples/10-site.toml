@@ -1,0 +1,14 @@
+# The settings that every site has to supply. Install as /etc/wscaged.toml.d/10-site.toml, mode 0600.
+# Replace the documentation prefixes with prefixes that are routed to this host.
+
+[network]
+ipv4_pool = "192.0.2.0/25"
+ipv6_pool = "2001:db8:1::/64"
+# Resolvers for terminals, outside of the pools.
+dns = ["192.0.2.253"]
+
+# Without this, terminals and forwarded streams reach everything that the host reaches.
+[profile.default.egress]
+allow = ["0.0.0.0/0", "::/0"]
+deny = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10"]
+deny_host = true

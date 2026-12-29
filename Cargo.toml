@@ -1,0 +1,95 @@
+[workspace]
+members = ["crates/*"]
+exclude = ["fuzz"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "Apache-2.0 OR MPL-2.0"
+repository = "https://github.com/menhera-org/wscage"
+authors = ["metastable-void <mori@menhera.ad.jp>"]
+
+[workspace.dependencies]
+wscage-protocol = { version = "0.1.0", path = "crates/wscage-protocol" }
+wscage-client = { version = "0.1.0", path = "crates/wscage-client" }
+wscaged = { version = "0.1.0", path = "crates/wscaged", default-features = false }
+wscaged-runtime = { version = "0.1.0", path = "crates/wscaged-runtime" }
+wscaged-linux = { version = "0.1.0", path = "crates/wscaged-linux" }
+
+base64ct = { version = "1.8", features = ["alloc"] }
+bytes = "1"
+clap = { version = "4.6", features = ["derive"] }
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+getrandom = "0.4"
+h2 = "0.4"
+# Pinned: reading the peer SETTINGS needs an interface that h3 does not keep stable.
+h3 = { version = "=0.0.9", features = ["i-implement-a-third-party-backend-and-opt-into-breaking-changes"] }
+h3-quinn = "0.0.12"
+http = "1"
+libc = "0.2"
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustix = "1.1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = "1.55"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-tungstenite = { version = "0.30", default-features = false }
+toml = "1"
+zeroize = { version = "1", features = ["derive"] }
+
+[workspace.lints.clippy]
+# The width of libc types depends on the platform and the C library.
+unnecessary_cast = "allow"
+
+[package]
+name = "wscage"
+description = "Disposable Linux terminals and TCP forwarding over untrusted WebSockets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+default-run = "wscage"
+exclude = ["/debian", "/fuzz", "/tests", "/.github"]
+
+[features]
+default = ["install-systemd"]
+# Builds and installs `wscaged` as well.
+server = ["dep:wscaged"]
+# Adds `wscaged install-systemd`. Has no effect without `server`.
+install-systemd = ["wscaged?/install-systemd"]
+
+[[bin]]
+name = "wscage"
+path = "src/main.rs"
+
+[[bin]]
+name = "wscaged"
+path = "src/bin/wscaged.rs"
+required-features = ["server"]
+
+[dependencies]
+wscage-client.workspace = true
+wscaged = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+wscaged-linux.workspace = true
+
+# Needs a disposable container, see the file.
+[[test]]
+name = "e2e"
+harness = false
+required-features = ["server"]
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+
+[lints]
+workspace = true

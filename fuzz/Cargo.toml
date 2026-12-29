@@ -1,0 +1,41 @@
+[package]
+name = "wscage-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+wscage-client = { path = "../crates/wscage-client" }
+wscage-protocol = { path = "../crates/wscage-protocol" }
+wscaged-linux = { path = "../crates/wscaged-linux" }
+wscaged-runtime = { path = "../crates/wscaged-runtime" }
+
+[[bin]]
+name = "message"
+path = "fuzz_targets/message.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "streams"
+path = "fuzz_targets/streams.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "text"
+path = "fuzz_targets/text.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "server"
+path = "fuzz_targets/server.rs"
+test = false
+doc = false
+
+[workspace]

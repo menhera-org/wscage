@@ -1,0 +1,16 @@
+[Unit]
+Description=Check wscaged configuration and runtime prerequisites
+Wants=network-online.target
+After=network-online.target
+Before=wscaged.service
+
+[Service]
+Type=oneshot
+Environment=WSCAGED_CGROUP_ROOT=self
+ExecStart=/usr/local/sbin/wscaged check
+Delegate=yes
+UMask=0077
+TimeoutStartSec=120s
+
+[Install]
+RequiredBy=wscaged.service

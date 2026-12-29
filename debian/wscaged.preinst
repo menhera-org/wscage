@@ -1,0 +1,21 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = install ]; then
+    for unit in wscaged.service wscaged-check.service; do
+        if [ -e "/usr/local/lib/systemd/system/$unit" ]; then
+            cat >&2 <<EOF
+wscaged: /usr/local/lib/systemd/system/$unit from 'wscaged install-systemd' would
+hide the unit of this package. Stop the service and remove the local installation:
+  systemctl disable --now wscaged.service
+  rm /usr/local/lib/systemd/system/wscaged.service \\
+     /usr/local/lib/systemd/system/wscaged-check.service \\
+     /usr/local/sbin/wscaged /usr/local/bin/wscage
+The settings and keys in /etc and /var/lib/wscaged stay valid.
+EOF
+            exit 1
+        fi
+    done
+fi
+
+#DEBHELPER#

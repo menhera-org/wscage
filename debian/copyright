@@ -1,0 +1,19 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: wscage
+Source: https://github.com/menhera-org/wscage
+Comment: The source package also contains vendor/, unmodified crates from
+ crates.io that "cargo vendor" added. Each states its license in its Cargo.toml
+ and ships the license texts. They have not been reviewed for an upload to a
+ distribution's archive, see debian/README.source.
+
+Files: *
+Copyright: 2026 metastable-void <mori@menhera.ad.jp>
+License: Apache-2.0 or MPL-2.0
+
+License: Apache-2.0
+ On Debian systems, the full text of the Apache License, Version 2.0 is in
+ /usr/share/common-licenses/Apache-2.0.
+
+License: MPL-2.0
+ On Debian systems, the full text of the Mozilla Public License, Version 2.0
+ is in /usr/share/common-licenses/MPL-2.0.

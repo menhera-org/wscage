@@ -1,0 +1,84 @@
+#!/usr/bin/make -f
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+include /usr/share/dpkg/default.mk
+include /usr/share/dpkg/buildtools.mk
+
+# Only architectures on which the static client was verified, see debian/control.
+MUSL_amd64 = x86_64-unknown-linux-musl
+MUSL_arm64 = aarch64-unknown-linux-musl
+MUSL = $(MUSL_$(DEB_HOST_ARCH))
+GNU = $(patsubst %-musl,%-gnu,$(MUSL))
+
+export CARGO_HOME = $(CURDIR)/debian/cargo-home
+export RUSTFLAGS = --remap-path-prefix=$(CURDIR)=/usr/src/wscage
+export CC_$(subst -,_,$(MUSL)) = $(DEB_HOST_GNU_CPU)-linux-musl-gcc
+export CARGO_TARGET_$(shell echo '$(MUSL)' | tr a-z- A-Z_)_LINKER = $(DEB_HOST_GNU_CPU)-linux-musl-gcc
+export CC_$(subst -,_,$(GNU)) = $(CC)
+export CARGO_TARGET_$(shell echo '$(GNU)' | tr a-z- A-Z_)_LINKER = $(CC)
+
+# The source package contains every crate, so nothing is ever downloaded.
+CARGO = cargo --config 'source.crates-io.replace-with="vendored"' \
+	--config 'source.vendored.directory="vendor"'
+FLAGS = --offline --locked --release --no-default-features
+SERVER = target/$(GNU)/release/wscaged
+CLIENT = target/$(MUSL)/release/wscage
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	@test -d vendor || { echo 'vendor/ is missing: build from the package that "make deb-source" creates' >&2; exit 1; }
+	@test -n '$(MUSL)' || { echo 'no verified client target for $(DEB_HOST_ARCH)' >&2; exit 1; }
+	@test -d "$$(rustc --print sysroot)/lib/rustlib/$(MUSL)/lib" || { \
+		echo 'build gap: this Rust toolchain has no standard library for $(MUSL).' >&2; \
+		echo 'The client must be static, see debian/README.source.' >&2; exit 1; }
+
+override_dh_auto_build:
+	$(CARGO) build $(FLAGS) --target $(MUSL) --bin wscage
+	$(CARGO) build $(FLAGS) --target $(GNU) --features server --bin wscaged
+	mkdir -p debian/generated
+	for shell in bash zsh fish; do \
+		$(CLIENT) completions $$shell > debian/generated/wscage.$$shell && \
+		$(SERVER) completions $$shell > debian/generated/wscaged.$$shell || exit 1; \
+	done
+	sed 's|/usr/local/sbin/|/usr/sbin/|' crates/wscaged/units/wscaged-check.service > debian/generated/wscaged-check.service
+	sed 's|/usr/local/sbin/|/usr/sbin/|' crates/wscaged/units/wscaged.service > debian/generated/wscaged.service
+	# Lets a fresh installation serve diagnostics until the site's addresses are set.
+	sed -i 's|^Environment=WSCAGED_CGROUP_ROOT=self$$|&\nEnvironment=WSCAGED_ALLOW_INITIAL_SETUP=1|' debian/generated/*.service
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	$(CARGO) test $(FLAGS) --target $(GNU) --features server --workspace
+endif
+	# The server must not contain the installer of the standalone release.
+	! $(SERVER) install-systemd --help
+	! grep -q /usr/local/lib/systemd $(SERVER)
+	# No interpreter and no shared objects in the client.
+	! readelf -lW $(CLIENT) | grep -q INTERP
+	! readelf -dW $(CLIENT) | grep -q NEEDED
+
+override_dh_auto_install:
+	install -D -m 0755 $(CLIENT) debian/wscage/usr/bin/wscage
+	install -D -m 0755 $(SERVER) debian/wscaged/usr/sbin/wscaged
+	for p in wscage wscaged; do \
+		install -D -m 0644 debian/generated/$$p.bash debian/$$p/usr/share/bash-completion/completions/$$p && \
+		install -D -m 0644 debian/generated/$$p.zsh debian/$$p/usr/share/zsh/vendor-completions/_$$p && \
+		install -D -m 0644 debian/generated/$$p.fish debian/$$p/usr/share/fish/vendor_completions.d/$$p.fish || exit 1; \
+	done
+	install -D -m 0644 -t debian/wscaged/usr/lib/systemd/system debian/generated/*.service
+
+# Enabling the main unit enables the check unit through Also=. The postinst starts the service
+# itself, because an upgrade must neither end sessions nor start a stopped service.
+override_dh_installsystemd:
+	dh_installsystemd -pwscaged --no-start --no-stop-on-upgrade wscaged.service
+
+override_dh_installchangelogs:
+	dh_installchangelogs --no-trim
+
+override_dh_auto_clean:
+	rm -rf target debian/generated debian/cargo-home
+
+# Crates may contain files that look like editor backups, and cargo checks that all are there.
+override_dh_clean:
+	dh_clean -Xvendor

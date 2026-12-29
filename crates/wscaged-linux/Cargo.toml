@@ -1,0 +1,23 @@
+[package]
+name = "wscaged-linux"
+description = "Linux system interfaces of the wscage server: processes, privileges, namespaces and netlink"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[test]]
+name = "privileged"
+harness = false
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+postcard.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "mm", "mount", "net", "pipe", "process", "pty", "system", "termios", "thread"] }
+seccompiler = "0.5"
+serde.workspace = true
+
+[lints]
+workspace = true

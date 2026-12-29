@@ -1,0 +1,31 @@
+[package]
+name = "wscage-protocol"
+description = "wscage.v2 wire protocol: handshake, sealed records and stream multiplexing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+base64ct.workspace = true
+chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
+ed25519-dalek = { version = "3", features = ["zeroize"] }
+getrandom.workspace = true
+hkdf = "0.13"
+ml-dsa = { version = "0.1.3", features = ["zeroize"] }
+ml-kem = { version = "0.3.8", features = ["zeroize"] }
+sha2 = { version = "0.11", features = ["zeroize"] }
+# Not used directly. Makes ml-kem wipe its hash states as well.
+sha3 = { version = "0.12", default-features = false, features = ["zeroize"] }
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
+zeroize.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { workspace = true, features = ["full"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,21 @@
+[Unit]
+Description=wscaged terminal and TCP gateway
+After=wscaged-check.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+Environment=WSCAGED_CGROUP_ROOT=self
+ExecStart=/usr/local/sbin/wscaged serve
+ExecReload=/usr/local/sbin/wscaged reload
+Delegate=yes
+UMask=0077
+KillMode=mixed
+TimeoutStartSec=120s
+TimeoutStopSec=60s
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
+Also=wscaged-check.service

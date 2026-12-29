@@ -1,0 +1,37 @@
+#!/bin/sh
+set -e
+
+state=/var/lib/wscaged
+
+if [ "$1" = configure ]; then
+    if [ ! -e "$state/initialized" ]; then
+        # Whatever is absent now is created by setup, and a purge may remove it again.
+        [ -d "$state" ] || mkdir -m 0700 "$state"
+        for file in /etc/wscaged.toml /etc/wscaged/exports.toml \
+            "$state/host.wscage.priv" "$state/revoked-client-keys"; do
+            [ -e "$file" ] || printf '%s\n' "$file" >> "$state/package-files"
+        done
+    fi
+    # Creates the installation, or only validates the one that exists. Safe next to a running server.
+    /usr/sbin/wscaged setup --non-interactive < /dev/null
+fi
+
+#DEBHELPER#
+
+if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload || true
+    if [ -z "$2" ]; then
+        # Respects policy-rc.d, and masked and disabled units.
+        deb-systemd-invoke start wscaged.service || true
+        if ! systemctl --quiet is-active wscaged.service; then
+            echo "wscaged: the service is not running. Unless local policy prevents its start, see" >&2
+            echo "  journalctl -u wscaged-check.service -u wscaged.service" >&2
+        elif [ ! -e "$state/activated" ]; then
+            echo "wscaged: the service only answers status requests until the site settings are complete."
+            echo "  See /usr/share/doc/wscaged/README.Debian."
+        fi
+    elif systemctl --quiet is-active wscaged.service; then
+        echo "wscaged: the running server still uses the previous version, to keep its sessions alive."
+        echo "  Restart it when that suits you: systemctl restart wscaged"
+    fi
+fi

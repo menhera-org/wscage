@@ -1,0 +1,33 @@
+#!/bin/sh
+# The state of a new installation: provisioned and running, but it admits nobody.
+set -eux
+
+systemctl --quiet is-active wscaged
+systemctl --quiet is-enabled wscaged wscaged-check
+test "$(stat -c '%a %U' /var/lib/wscaged/host.wscage.priv)" = '600 root'
+test -d /etc/wscaged/keys/default
+uuid=$(wscaged server-uuid)
+status() {
+    curl --noproxy '*' -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:10987$1"
+}
+test "$(status "/.well-known/wscage/$uuid/status")" = 503
+test "$(status /)" = 404
+
+# A repeated configuration changes neither the identity nor the settings.
+before=$(cat /etc/wscaged.toml /var/lib/wscaged/host.wscage.priv | sha256sum)
+dpkg-reconfigure wscaged
+test "$(cat /etc/wscaged.toml /var/lib/wscaged/host.wscage.priv | sha256sum)" = "$before"
+
+# The packages contain neither the installer nor files below /usr/local.
+! wscaged install-systemd --help 2> /dev/null || exit 1
+! dpkg -L wscage wscaged | grep /usr/local || exit 1
+! readelf -lW /usr/bin/wscage | grep INTERP || exit 1
+
+# The client works, and strict preflight still reports the missing site settings.
+WSCAGE_HOME=$(mktemp -d)/new
+export WSCAGE_HOME
+wscage keygen | wscaged authorize-client
+! wscaged check || exit 1
+wscaged public-key | wscage trust-gateway "$uuid@127.0.0.1"
+! wscage proxy --no-tls "$uuid@127.0.0.1" 127.0.0.1:9 < /dev/null || exit 1
+systemctl --quiet is-active wscaged

@@ -1,0 +1,26 @@
+# The terminal exports for Ubuntu 26.04 on x86-64. Install as /etc/wscaged/exports.toml, mode 0600.
+# Users can read every world-readable file below these directories. On arm64 omit /usr/lib64.
+
+[[export]]
+source = "/usr/bin"
+destination = "/usr/bin"
+
+[[export]]
+source = "/usr/lib"
+destination = "/usr/lib"
+
+[[export]]
+source = "/usr/lib64"
+destination = "/usr/lib64"
+
+[[export]]
+source = "/usr/share"
+destination = "/usr/share"
+
+[[export]]
+source = "/etc/ssl/certs"
+destination = "/etc/ssl/certs"
+
+[[export]]
+source = "/etc/alternatives"
+destination = "/etc/alternatives"

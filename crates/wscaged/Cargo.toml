@@ -1,0 +1,45 @@
+[package]
+name = "wscaged"
+description = "Server side of wscage: HTTP frontend, authenticator, connection workers and administration"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[features]
+default = ["install-systemd"]
+# Adds `wscaged install-systemd` with its embedded unit files.
+install-systemd = []
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bytes.workspace = true
+clap.workspace = true
+clap_complete = "4.6"
+futures-util.workspace = true
+h2.workspace = true
+h3.workspace = true
+h3-quinn.workspace = true
+http.workspace = true
+httparse = "1.10"
+quinn.workspace = true
+rustix = { workspace = true, features = ["fs", "net", "process", "system", "termios"] }
+rustls.workspace = true
+rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-rustls.workspace = true
+tokio-tungstenite = { workspace = true, features = ["handshake"] }
+wscage-protocol.workspace = true
+wscaged-linux.workspace = true
+wscaged-runtime.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+
+[lints]
+workspace = true

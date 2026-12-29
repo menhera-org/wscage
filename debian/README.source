@@ -1,0 +1,23 @@
+Building wscage from source
+===========================
+
+"make deb-source" exports the committed tree, adds all crates from Cargo.lock
+as vendor/ and builds a native source package. That step downloads the crates.
+Building the binary packages from it does not use the network.
+
+Build gaps on Ubuntu 26.04
+--------------------------
+
+* The archive has no Rust standard library for the musl targets, which the
+  static client needs. Use a toolchain that has it, for example from rustup:
+
+    rustup target add x86_64-unknown-linux-musl     (amd64)
+    rustup target add aarch64-unknown-linux-musl    (arm64)
+
+  Put its cargo and rustc first in PATH and run "dpkg-buildpackage -b -us -uc
+  -d". The -d skips the check for the cargo and rustc packages.
+
+* The archive lacks several crates, among them ml-kem and ml-dsa. This is why
+  the source package contains vendor/. An upload to a distribution's archive
+  would first need a review of the licenses in vendor/ and probably separate
+  packages for these crates.

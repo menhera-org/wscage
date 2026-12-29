@@ -1,0 +1,10 @@
+# Serves the default profile over HTTPS with HTTP/1.1, HTTP/2 and HTTP/3 (TCP and UDP port 443).
+# Install as /etc/wscaged.toml.d/50-tls.toml, mode 0600, and restart the server. After a renewal of
+# the certificate, 'wscaged reload' is enough. The private key needs mode 0600 and owner root.
+
+[ingress.default]
+bind_address = "::"
+port = 443
+tls = true
+tls_cert_chain = "/etc/wscaged/tls/fullchain.pem"
+tls_private_key = "/etc/wscaged/tls/privkey.pem"

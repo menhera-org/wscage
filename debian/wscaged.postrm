@@ -1,0 +1,25 @@
+#!/bin/sh
+set -e
+
+state=/var/lib/wscaged
+
+if [ "$1" = purge ] && [ -d "$state" ]; then
+    # Only what the package created. Drop-ins, client keys, certificates and keys that an
+    # administrator put there stay, and so do the directories that contain them.
+    if [ -f "$state/package-files" ]; then
+        while read -r file; do
+            case $file in
+                /etc/wscaged.toml | /etc/wscaged/exports.toml | \
+                    "$state/host.wscage.priv" | "$state/revoked-client-keys")
+                    rm -f "$file"
+                    ;;
+            esac
+        done < "$state/package-files"
+    fi
+    rm -f "$state/package-files" "$state/initialized" "$state/activated"
+    for dir in /etc/wscaged/keys/default /etc/wscaged/keys /etc/wscaged /etc/wscaged.toml.d "$state"; do
+        [ ! -d "$dir" ] || rmdir --ignore-fail-on-non-empty "$dir"
+    done
+fi
+
+#DEBHELPER#

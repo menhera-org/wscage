@@ -1,0 +1,53 @@
+wscaged for Debian and Ubuntu
+=============================
+
+The installation created the accounts, /etc/wscaged.toml, a profile UUID and a
+host key, and started wscaged.service. Until the steps below are done, the
+service listens on 127.0.0.1:10987, reports "unavailable" and accepts no
+sessions.
+
+1. Create /etc/wscaged.toml.d/10-site.toml with mode 0600. Use prefixes that
+   are routed to this host, and resolvers outside of them:
+
+     [network]
+     ipv4_pool = "192.0.2.0/25"
+     ipv6_pool = "2001:db8:1::/64"
+     dns = ["192.0.2.253"]
+
+2. Review /etc/wscaged/exports.toml. It lists the host directories that
+   terminals can read. Everything in it is commented out at first.
+
+3. Enable forwarding for the pools, for example in /etc/sysctl.d/:
+
+     net.ipv4.ip_forward = 1
+     net.ipv6.conf.all.forwarding = 1
+
+4. Enroll a client. Run "wscage keygen" as the client user and paste the line:
+
+     wscaged authorize-client
+
+5. Restart and look at the result:
+
+     systemctl restart wscaged
+     journalctl -n 50 -u wscaged-check -u wscaged
+
+   Next to a running server, "wscaged check" validates only the settings.
+
+The server package does not contain "wscaged install-systemd". That command is
+part of the standalone release, which installs to /usr/local.
+
+Upgrades
+--------
+
+An upgrade leaves the running server and its sessions alone. Run "systemctl
+restart wscaged" to switch to the new version. This ends all sessions. A
+service that you stopped stays stopped.
+
+Removal
+-------
+
+Removing the package keeps the settings and the host key. Purging it deletes
+the files that the package created: /etc/wscaged.toml, the export manifest, the
+host key and the list of revoked client keys. Drop-ins, enrolled client keys and
+certificates stay, and so do the system accounts. After a purge, a new
+installation has another UUID and host key, so clients must pin it again.

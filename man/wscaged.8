@@ -1,0 +1,132 @@
+.TH WSCAGED 8 2026-12-29 "wscage 0.1.0" "System Administration"
+.SH NAME
+wscaged \- gateway for disposable terminals and TCP forwarding over untrusted WebSockets
+.SH SYNOPSIS
+.B wscaged
+.RB [ \-\-config
+.IR path ]
+.I command
+.RI [ options ]
+.RI [ operands ]
+.SH DESCRIPTION
+.B wscaged
+accepts connections from
+.BR wscage (1).
+Each terminal is a shell without privileges in its own namespaces and control group, with a
+temporary file system, its own network address and read-only access to selected directories of the
+host. The processes that handle network data run without privileges.
+.SH COMMANDS
+.TP
+.BR setup " [" \-n ]
+Create the accounts, the configuration, a profile UUID and the host key. The command asks for
+settings, or uses the defaults with
+.B \-n
+.RB ( \-\-non\-interactive ).
+An existing installation is only checked.
+.TP
+.BR install\-systemd " [" \-n ]
+Install both programs and two units below
+.IR /usr/local ,
+run setup, and enable and start the service. Packages do not contain this command.
+.TP
+.B check
+Validate the installation and create and remove a test cage. Nothing listens during the check.
+.TP
+.B serve
+Run in the foreground.
+.TP
+.B reload
+Activate changed policies, client keys and certificates. If anything is invalid, everything stays
+as it was. Changes of listeners, pools, UUIDs and the host key need a restart.
+.TP
+.BR server\-uuid " [\fIprofile\fR]"
+Print the UUID that clients need.
+.TP
+.BR public\-key " [" \-\-base64 " | " \-\-comment " \fItext\fR]"
+Print the host key line for
+.BR "wscage trust\-gateway" .
+.TP
+.B fingerprint
+Print the fingerprint of the host key.
+.TP
+.BR authorize\-client " [\fIprincipal\fR]"
+Read a line from
+.B wscage keygen
+on standard input and enroll the key.
+.TP
+.BI revoke\-client " fingerprint"
+Refuse this key permanently and end its connections.
+.TP
+.BR sessions " [" \-\-json ]
+List terminals and forwarded streams.
+.TP
+.BR inspect " [" \-\-json "] \fIid\fR"
+Show one session.
+.TP
+.BI terminate " id"
+End one session.
+.SH OPTIONS
+.TP
+.BI \-\-config " path"
+Base configuration instead of
+.IR /etc/wscaged.toml .
+Its drop-ins are in
+.IR path .d.
+.SH CONFIGURATION
+.I /etc/wscaged.toml
+is read first, then
+.I /etc/wscaged.toml.d/*.toml
+in the order of their names. Tables merge, and later values and lists replace earlier ones. All
+files must belong to root and must not be writable by others.
+.PP
+After setup, a site has to supply
+.BR network.ipv4_pool ,
+.B network.ipv6_pool
+(prefixes that are routed to the host) and
+.BR network.dns ,
+and to review the export manifest.
+.PP
+The generated profile lets users reach every address that the host reaches, including the host
+itself. Restrict this with
+.BR allow ,
+.B deny
+and
+.B deny_host
+in
+.BR [profile.default.egress] .
+.SH FILES
+.TP
+.IR /etc/wscaged.toml ", " /etc/wscaged.toml.d/*.toml
+Configuration.
+.TP
+.I /etc/wscaged/exports.toml
+Host directories that terminals can read.
+.TP
+.IR /etc/wscaged/keys/ principal /*.wscage.pub
+Enrolled client keys.
+.TP
+.I /var/lib/wscaged
+Host key, revoked client keys and the marker of a completed setup. Back up this directory together
+with the configuration.
+.TP
+.I /run/wscaged
+Administration socket and session journal.
+.SH EXIT STATUS
+0 on success and 1 on failure.
+.SH ENVIRONMENT
+.TP
+.B WSCAGED_CGROUP_ROOT
+With the value
+.BR self ,
+use the control group of the service instead of
+.BR runtime.cgroup_root .
+The units set this.
+.TP
+.B WSCAGED_ALLOW_INITIAL_SETUP
+With the value
+.BR 1 ,
+a new installation without site settings starts and answers only status requests. The packaged units
+set this.
+.SH SEE ALSO
+.BR wscage (1),
+.BR systemctl (1)

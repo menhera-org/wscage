@@ -1,0 +1,41 @@
+[package]
+name = "wscage-client"
+description = "Client side of wscage: terminals, TCP relays, identities and gateway pins"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+wscage-protocol.workspace = true
+base64ct.workspace = true
+bytes.workspace = true
+clap.workspace = true
+futures-util.workspace = true
+h2.workspace = true
+h3.workspace = true
+h3-quinn.workspace = true
+http.workspace = true
+httparse = "1.10"
+idna = "1"
+quinn.workspace = true
+rustix = { workspace = true, features = ["fs", "net", "process", "stdio", "system", "termios"] }
+rustls.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["fs", "io-std", "io-util", "macros", "net", "rt", "signal", "sync", "time"] }
+tokio-rustls.workspace = true
+tokio-tungstenite = { workspace = true, features = ["handshake"] }
+sha2 = "0.11"
+clap_complete = "4.6"
+toml.workspace = true
+uzers = { version = "0.12", default-features = false }
+webpki-roots = "1"
+zeroize.workspace = true
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+
+[lints]
+workspace = true

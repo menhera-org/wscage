@@ -1,0 +1,12 @@
+# Optional client settings. Install as ~/.wscage/config.toml.
+
+# wscage terminal operations
+# wscage proxy operations build.example.org:22
+[gateways.operations]
+authority = "edge.example.org"
+server_uuid = "1305738d-2ad1-4e22-b8b4-69bbacd7ff48"
+identity = "operator"
+
+# The key pair for a profile, if --identity and the gateway entry name none.
+[identity_by_uuid]
+"9ceb59b4-15e3-4f2d-99d0-4091f1b87060" = "agent"
