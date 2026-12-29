@@ -56,7 +56,7 @@ async fn next_binary(ws: &mut Ws) -> Res<Vec<u8>> {
                         .into());
                 }
                 Some(Ok(_)) => return Err("the gateway sent a message that is not binary".into()),
-                Some(Err(e)) => return Err(format!("connection lost: {e}")),
+                Some(Err(e)) => return Err(format!("connection lost during authentication: {e}")),
             }
         }
     };
@@ -135,7 +135,9 @@ pub async fn connect(
     let ca_file = t.ca_file.as_deref();
     let mut ws = transport::connect(&t.endpoint, route, t.http, t.system_roots, ca_file).await?;
     let auth = |e: wscage_protocol::Error| format!("the gateway failed authentication: {e}");
-    let send = |e: tokio_tungstenite::tungstenite::Error| format!("connection lost: {e}");
+    let send = |e: tokio_tungstenite::tungstenite::Error| {
+        format!("connection lost during authentication: {e}")
+    };
 
     let (st, hello) = ClientHello::start(t.endpoint.uuid);
     ws.send(Message::Binary(hello.into())).await.map_err(send)?;

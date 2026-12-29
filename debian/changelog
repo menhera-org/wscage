@@ -4,6 +4,7 @@ wscage (0.1.2) UNRELEASED; urgency=medium
     /.well-known/wscage/<UUID>/. This includes status and metrics, so check
     the rules of a reverse proxy that hides them.
   * wscage: add --use-api, which requests the new path.
+  * wscage: name the stage that failed in errors of proxied connections.
 
  -- metastable-void <mori@menhera.ad.jp>  Tue, 29 Dec 2026 18:40:00 +0900
 

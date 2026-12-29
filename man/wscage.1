@@ -139,6 +139,9 @@ the place of the gateway. Neither option accepts a changed key.
 Connect through this proxy, or directly if the value is
 .BR direct .
 The schemes are http, https, socks5 (names are resolved locally) and socks5h (by the proxy).
+If a connection through a proxy cannot be opened, the error names the proxy and the stage that
+failed: connecting to the proxy, TLS with the proxy, its tunnel to the gateway, TLS with the gateway,
+or the WebSocket.
 .TP
 .B \-\-mux
 Use the connection of a running

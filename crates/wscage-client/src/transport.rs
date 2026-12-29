@@ -7,6 +7,7 @@ use crate::store::HttpVersion;
 use bytes::{Buf as _, Bytes};
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, ServerName};
+use std::cell::Cell;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -27,6 +28,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 
 /// Covers DNS, the proxy, TLS and the WebSocket opening.
 const DEADLINE: Duration = Duration::from_secs(10);
+const WEBSOCKET: &str = "opening the WebSocket to the gateway through the proxy";
 
 /// Files and directories that the environment selects as the system's store.
 pub fn env_roots() -> Vec<PathBuf> {
@@ -107,14 +109,23 @@ pub async fn connect(
     if version == HttpVersion::H3 && route.is_some() {
         return Err("HTTP/3 cannot use a forward proxy".into());
     }
+    // What is happening now. With a proxy, several parties can fail with the same symptom.
+    let stage = Cell::new("preparing the connection");
     let dial = async {
-        let tunnel = || tunnel(ep, route, system_roots);
+        let tunnel = || tunnel(ep, route, system_roots, &stage);
         if !ep.tls {
-            return http1(tunnel().await?, ep).await;
+            let s = tunnel().await?;
+            stage.set(WEBSOCKET);
+            return http1(s, ep).await;
         }
         let tls = tls_config(system_roots, ca_file)?;
-        let start_tls =
-            async |tls, alpn: &[&[u8]]| handshake_tls(tunnel().await?, &ep.host, tls, alpn).await;
+        let start_tls = async |tls, alpn: &[&[u8]]| {
+            let s = tunnel().await?;
+            stage.set("negotiating TLS with the gateway through the proxy");
+            let s = handshake_tls(s, &ep.host, tls, alpn).await?;
+            stage.set(WEBSOCKET);
+            Ok::<_, String>(s)
+        };
         match version {
             HttpVersion::H3 => http3(ep, tls).await,
             HttpVersion::Http1 => http1(start_tls(tls, &[b"http/1.1"]).await?.0, ep).await,
@@ -137,9 +148,13 @@ pub async fn connect(
             }
         }
     };
-    tokio::time::timeout(DEADLINE, dial)
-        .await
-        .map_err(|_| format!("timed out while connecting to {}", ep.authority()))?
+    let result = tokio::time::timeout(DEADLINE, dial).await;
+    let Some(p) = route else {
+        return result.map_err(|_| format!("timed out while connecting to {}", ep.authority()))?;
+    };
+    result
+        .unwrap_or_else(|_| Err(format!("timed out after {} seconds", DEADLINE.as_secs())))
+        .map_err(|e| format!("{p:?}: failed while {}: {e}", stage.get()))
 }
 
 async fn resolve(host: &Host, port: u16) -> Res<Vec<SocketAddr>> {
@@ -177,25 +192,33 @@ async fn tcp(host: &Host, port: u16) -> Res<TcpStream> {
 }
 
 /// A byte stream to the gateway's TCP port, through the selected proxy if there is one.
-async fn tunnel(ep: &Endpoint, route: Option<&Proxy>, system_roots: bool) -> Res<Box<dyn Io>> {
+async fn tunnel(
+    ep: &Endpoint,
+    route: Option<&Proxy>,
+    system_roots: bool,
+    stage: &Cell<&'static str>,
+) -> Res<Box<dyn Io>> {
+    const PROXY: &str = "connecting to the proxy";
+    const REQUEST: &str = "asking the proxy for a tunnel to the gateway";
     let Some(p) = route else {
         return Ok(Box::new(tcp(&ep.host, ep.port).await?));
     };
     match p.scheme {
         Scheme::Http | Scheme::Https => {
+            stage.set(PROXY);
             let mut s: Box<dyn Io> = Box::new(tcp(&p.host, p.port).await?);
             if p.scheme == Scheme::Https {
+                stage.set("negotiating TLS with the proxy");
                 // The gateway's private CA has no say over the proxy.
                 let tls = tls_config(system_roots, None)?;
-                s = handshake_tls(s, &p.host, tls, &[b"http/1.1"])
-                    .await
-                    .map_err(|e| format!("proxy {e}"))?
-                    .0;
+                s = handshake_tls(s, &p.host, tls, &[b"http/1.1"]).await?.0;
             }
+            stage.set(REQUEST);
             proxy::http_connect(&mut s, p, &ep.host, ep.port).await?;
             Ok(s)
         }
         Scheme::Socks5 | Scheme::Socks5h => {
+            stage.set("resolving the gateway name locally");
             let dests: Vec<SocksDest> = match &ep.host {
                 Host::Dns(n) if p.scheme == Scheme::Socks5h => vec![SocksDest::Name(n, ep.port)],
                 host => resolve(host, ep.port)
@@ -206,7 +229,9 @@ async fn tunnel(ep: &Endpoint, route: Option<&Proxy>, system_roots: bool) -> Res
             };
             let mut last = String::new();
             for d in dests {
+                stage.set(PROXY);
                 let mut s = tcp(&p.host, p.port).await?;
+                stage.set(REQUEST);
                 match proxy::socks_connect(&mut s, p, d).await {
                     Ok(()) => return Ok(Box::new(s)),
                     Err(Socks::Failed(e)) => return Err(e),
@@ -535,5 +560,62 @@ mod tests {
             );
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Each fake proxy reads once per answer, sends it and closes at the end.
+    #[tokio::test]
+    async fn proxy_errors_name_the_stage() {
+        const OK: &[u8] = b"HTTP/1.1 200 OK\r\n\r\n";
+        const U: &str = "6d725cab-d0e2-4a53-81f7-2985417b6140";
+        for (scheme, tls, answers, want) in [
+            ("https", true, &[][..], "negotiating TLS with the proxy: "),
+            (
+                "http",
+                true,
+                &[&b"HTTP/1.1 403 No\r\n\r\n"[..]],
+                "asking the proxy for a tunnel to the gateway: the proxy refused CONNECT with HTTP status 403",
+            ),
+            (
+                "socks5h",
+                true,
+                &[&[5, 0], &[5, 5, 0, 1]],
+                "asking the proxy for a tunnel to the gateway: the SOCKS5 proxy refused",
+            ),
+            (
+                "http",
+                true,
+                &[OK],
+                "negotiating TLS with the gateway through the proxy: ",
+            ),
+            (
+                "http",
+                false,
+                &[OK, b"HTTP/1.1 502 Bad\r\n\r\n"],
+                "opening the WebSocket to the gateway through the proxy: the gateway refused",
+            ),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let ep = crate::addr::parse_direct(&format!("{U}@gw.invalid"), !tls).unwrap();
+            let url = format!("{scheme}://127.0.0.1:{port}");
+            let p = proxy::select(Some(&url), |_| None, tls, &ep.host, ep.port).unwrap();
+            let answer = async {
+                let mut s = listener.accept().await.unwrap().0;
+                let mut buf = [0; 4096];
+                for a in answers {
+                    let _ = s.read(&mut buf).await;
+                    s.write_all(a).await.unwrap();
+                }
+                let _ = s.read(&mut buf).await;
+            };
+            let dial = connect(&ep, p.as_ref(), HttpVersion::Http1, false, None);
+            let e = tokio::join!(dial, answer).0.err().unwrap();
+            assert!(e.contains(&format!("{port}: failed while {want}")), "{e}");
+
+            drop(listener);
+            let dial = connect(&ep, p.as_ref(), HttpVersion::Http1, false, None);
+            let e = dial.await.err().unwrap();
+            assert!(e.contains("failed while connecting to the proxy: "), "{e}");
+        }
     }
 }

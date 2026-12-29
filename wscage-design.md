@@ -429,7 +429,7 @@ Accept `scheme://[user:password@]host[:port]` with an empty path or a single `/`
 
 Resolve the proxy server’s own hostname locally if needed. A literal gateway IP needs no DNS. With remote resolution, never issue local gateway lookups, including speculative address or HTTPS records, bypass checks and retries. A proxy-side DNS failure ends the attempt without local resolution. A bypass match selects a direct route with normal local DNS. The only destination sent to a forward proxy is the gateway and its effective port.
 
-Decode proxy URL credentials once, after splitting userinfo. Reject malformed percent escapes and decoded controls. Keep credentials out of logs, errors, command examples, mux metadata, status and gateway requests. Apply one bounded deadline to DNS, proxy connection, authentication and tunnel setup. Never switch proxies, connect directly or weaken the transport after selection.
+Decode proxy URL credentials once, after splitting userinfo. Reject malformed percent escapes and decoded controls. Keep credentials out of logs, errors, command examples, mux metadata, status and gateway requests. Apply one bounded deadline to DNS, proxy connection, authentication and tunnel setup. Never switch proxies, connect directly or weaken the transport after selection. In every error of a proxied connection attempt, including a timeout, name the proxy without its credentials and the stage that failed.
 
 #### HTTP and HTTPS tunnels
 
