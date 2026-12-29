@@ -1,7 +1,7 @@
 # wscage and wscaged
 
 **Disposable Linux terminals and TCP forwarding over untrusted WebSockets**  
-Revision 20 · 29 December 2026 · Coding agent handoff and protocol proposal
+Revision 21 · 29 December 2026 · Coding agent handoff and protocol proposal
 
 The Rust client and server mutually authenticate a fresh hybrid key exchange. From the first identity proof onward, they exchange only AEAD-protected binary CBOR records, whether the transport is WSS or explicitly selected plain WS. Each terminal stream gets one unprivileged shell, a private PTY and disposable storage. Each TCP stream connects to a client-supplied hostname or IP address and TCP port. A profile can enable multiple independent streams on one authenticated connection.
 
@@ -246,6 +246,7 @@ identity = "default"
 ```
 
 - Resolve the transport before dialing. On WS, `http_version = "auto"` and `"http1"` both select HTTP/1.1. Reject `"h2"` and `"h3"` locally. Skip gateway TLS, QUIC, Alt-Svc and HTTP version discovery. A failed WSS attempt never retries with WS. A TLS certificate error is fatal on WSS.
+- Verify gateway and HTTPS proxy certificates against the public roots built into the client. With `--system-roots`, or the top-level setting `system_roots = true`, use the system's trust store instead. If `SSL_CERT_FILE`, `SSL_CERT_DIR` or `REQUESTS_CA_BUNDLE` is set and not empty, the certificates of all of them together take the place of that store. Ignore these variables without the option. Fail if the selected source has no usable certificate, and never fall back to the built-in roots. A `ca_file` of a named gateway adds roots for that gateway only. A mux attachment must match the broker's choice.
 - Preserve the same UUID binding, pin database, mutual proof verification, AEAD records and client authorization on both schemes. The flag grants no first-use permission. An unknown UUID still requires an independently installed pin, `--ask-tofu` or `--tofu`. A changed key always fails unless independently approved. A mux attachment must match the broker's effective scheme.
 - On WS, anyone on the path can observe or modify HTTP headers, the UUID path, query, WebSocket framing, public hello messages, traffic sizes and timing. They can disrupt the connection. Never put credentials or commands in the URL. With a verified peer, terminal bytes, forwarded TCP data and stream metadata remain inside the native encrypted channel. An active intermediary can impersonate a gateway on an unverified first use.
 

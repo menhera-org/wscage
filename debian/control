@@ -12,7 +12,7 @@ Vcs-Browser: https://github.com/menhera-org/wscage
 Package: wscage
 Architecture: amd64 arm64
 Depends: ${misc:Depends}
-Suggests: openssh-client
+Suggests: ca-certificates, openssh-client
 Description: disposable terminals and TCP forwarding over WebSockets - client
  wscage opens terminals and TCP streams through a wscaged gateway. It works
  through HTTP reverse proxies that nobody has to trust: client and gateway

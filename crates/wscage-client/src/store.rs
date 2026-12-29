@@ -496,6 +496,8 @@ fn hostname() -> String {
 pub struct Config {
     gateways: HashMap<String, Gateway>,
     identity_by_uuid: HashMap<String, String>,
+    /// Same as `--system-roots`, for every connection.
+    system_roots: bool,
 }
 
 #[derive(Deserialize, Clone)]
@@ -507,7 +509,8 @@ struct Gateway {
     identity: Option<String>,
     #[serde(default)]
     http_version: HttpVersion,
-    /// PEM file with certificate authorities for the outer TLS, in addition to the public ones.
+    /// PEM file with certificate authorities for the outer TLS, in addition to the built-in ones or, with
+    /// `system_roots`, the system's.
     ca_file: Option<PathBuf>,
 }
 
@@ -529,6 +532,7 @@ pub struct Target {
     pub source: Source,
     pub http: HttpVersion,
     pub ca_file: Option<PathBuf>,
+    pub system_roots: bool,
 }
 
 fn check_keys(t: &toml::Table, at: &str) -> Res<()> {
@@ -637,6 +641,7 @@ impl Config {
             source,
             http,
             ca_file,
+            system_roots: self.system_roots,
         })
     }
 }
@@ -888,7 +893,12 @@ mod tests {
         ] {
             assert!(Config::parse(&bad).is_err(), "{bad}");
         }
-        assert!(Config::parse("").is_ok());
+        let system = |text| {
+            let c = Config::parse(text).unwrap();
+            let t = c.resolve(&format!("{A}@h.example"), false, None);
+            t.unwrap().system_roots
+        };
+        assert!(!system("") && system("system_roots = true"));
         let tmp = Tmp::new();
         assert!(Config::load(&tmp.store(), None).is_ok());
         assert!(Config::load(&tmp.store(), Some(Path::new("/nonexistent/x"))).is_err());

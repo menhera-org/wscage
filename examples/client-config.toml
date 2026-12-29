@@ -1,5 +1,8 @@
 # Optional client settings. Install as ~/.wscage/config.toml.
 
+# Trust the system's certificate store instead of the built-in one. Keep this line above all tables.
+# system_roots = true
+
 # wscage terminal operations
 # wscage proxy operations build.example.org:22
 [gateways.operations]

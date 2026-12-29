@@ -66,6 +66,14 @@ Host build.example.org
     ProxyCommand wscage proxy <UUID>@edge.example.org '%h:%p'
 ```
 
+## TLS certificates
+
+For `wss://` and HTTPS proxies, the client trusts the public certificate authorities built into it.
+With `--system-roots`, or `system_roots = true` at the top of `config.toml`, it trusts the system's
+store instead. If `SSL_CERT_FILE`, `SSL_CERT_DIR` or `REQUESTS_CA_BUNDLE` is set, their certificates
+take the place of the system's default store. Without the option, these variables have no effect. A
+gateway's `ca_file` in `config.toml` adds authorities for that gateway in every case.
+
 ## Files of the client
 
 Keys, pinned gateways and the optional `config.toml` are in `~/.wscage`. `WSCAGE_HOME` or `--home`

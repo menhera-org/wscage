@@ -120,6 +120,9 @@ struct ConnectArgs {
     /// Use ws:// and port 10987; wscage still authenticates and encrypts
     #[arg(long)]
     no_tls: bool,
+    /// Verify TLS certificates with the system's trust store instead of the built-in roots
+    #[arg(long)]
+    system_roots: bool,
     /// Key pair to use for this invocation
     #[arg(long, value_name = "NAME")]
     identity: Option<String>,
@@ -207,7 +210,8 @@ fn connection(
 ) -> Res<u8> {
     // Every local decision comes first, so that a mistake never causes network traffic.
     let config = Config::load(store, config.as_deref())?;
-    let target = config.resolve(gateway, args.no_tls, args.identity.as_deref())?;
+    let mut target = config.resolve(gateway, args.no_tls, args.identity.as_deref())?;
+    target.system_roots |= args.system_roots;
     let open = match &what {
         What::Proxy(dest) => {
             let (dest, port) = addr::parse_dest(dest).map_err(|e| format!("destination: {e}"))?;
@@ -385,6 +389,7 @@ mod tests {
             ],
             &["proxy", G, "a.example:22", "--tofu"],
             &["mux", "--no-tls", G],
+            &["--system-roots", G],
             &["keygen"],
             &["--home", "/x", "keygen"],
             &["keygen", "--home", "/x"],

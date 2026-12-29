@@ -1,4 +1,4 @@
-.TH WSCAGE 1 2026-12-29 "wscage 0.1.0" "User Commands"
+.TH WSCAGE 1 2026-12-29 "wscage 0.1.1" "User Commands"
 .SH NAME
 wscage \- disposable terminals and TCP forwarding over untrusted WebSockets
 .SH SYNOPSIS
@@ -102,6 +102,18 @@ Keys and pins stay in the directory.
 Use an unencrypted WebSocket and port 10987 by default. The encryption between client and gateway
 remains.
 .TP
+.B \-\-system\-roots
+Verify the TLS certificates of the gateway and of an HTTPS proxy with the trust store of the system
+instead of the public certificate authorities built into the program. The connection fails if the
+store has no usable certificate. A
+.B ca_file
+of the gateway in
+.I config.toml
+is trusted as well. To make this the default, write
+.B system_roots = true
+at the top of
+.IR config.toml .
+.TP
 .BI \-\-identity " name"
 Use this key pair.
 .TP
@@ -146,6 +158,13 @@ takes precedence.
 Forward proxy and its exceptions, in lower or upper case. A connection with TLS uses the first of
 wss_proxy, https_proxy, http_proxy and all_proxy that is set. One without TLS uses the first of
 ws_proxy, http_proxy and all_proxy.
+.TP
+.BR SSL_CERT_FILE ", " REQUESTS_CA_BUNDLE ", " SSL_CERT_DIR
+PEM file with trusted certificate authorities, or directories with such files. SSL_CERT_DIR can hold
+several directories, separated by colons. With
+.BR \-\-system\-roots ,
+the certificates of all variables that are set replace the default store of the system. Without the
+option, these variables have no effect.
 .SH FILES
 .TP
 .IR ~/.wscage/ name .wscage.priv ", " ~/.wscage/ name .wscage.pub

@@ -86,7 +86,8 @@ All of them are static.
 - **Process memory.** The server's processes are forked from the manager without a new `exec`, so they
   hold a copy of its memory. The manager never holds private keys.
 - **ID range.** Setup moves past the ranges in `/etc/subuid` and `/etc/subgid`.
-- **Additions.** `wscage trust-gateway --rotate` and `ca_file` for named gateways.
+- **Additions.** `wscage trust-gateway --rotate` and `ca_file` for named gateways. Since 0.1.1,
+  `--system-roots`.
 
 ## Key material in memory
 

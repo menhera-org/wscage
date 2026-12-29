@@ -132,7 +132,8 @@ pub async fn connect(
     route: Option<&crate::proxy::Proxy>,
     first: FirstUse,
 ) -> Res<Session> {
-    let mut ws = transport::connect(&t.endpoint, route, t.http, t.ca_file.as_deref()).await?;
+    let ca_file = t.ca_file.as_deref();
+    let mut ws = transport::connect(&t.endpoint, route, t.http, t.system_roots, ca_file).await?;
     let auth = |e: wscage_protocol::Error| format!("the gateway failed authentication: {e}");
     let send = |e: tokio_tungstenite::tungstenite::Error| format!("connection lost: {e}");
 
@@ -532,8 +533,9 @@ pub fn scope(
         route.map_or("direct".into(), |p| format!("{p:?}")),
     );
     let full = format!(
-        "{public} {} {} {}",
+        "{public} {} {:?} {} {}",
         key.public().fingerprint(),
+        t.system_roots.then(transport::env_roots),
         t.ca_file
             .as_ref()
             .map_or(String::new(), |p| p.display().to_string()),
@@ -657,7 +659,9 @@ async fn serve_attachment(mut s: UnixStream, conn: Conn, scope: String) {
             let _ = put(
                 &mut s,
                 FAILED,
-                refuse("the running broker uses a different key or proxy credentials"),
+                refuse(
+                    "the running broker uses a different key, TLS trust setting or proxy credentials",
+                ),
             )
             .await;
             return;

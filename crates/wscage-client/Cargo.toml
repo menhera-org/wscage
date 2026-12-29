@@ -23,6 +23,7 @@ idna = "1"
 quinn.workspace = true
 rustix = { workspace = true, features = ["fs", "net", "process", "stdio", "system", "termios"] }
 rustls.workspace = true
+rustls-native-certs = "0.8"
 serde.workspace = true
 tokio = { workspace = true, features = ["fs", "io-std", "io-util", "macros", "net", "rt", "signal", "sync", "time"] }
 tokio-rustls.workspace = true

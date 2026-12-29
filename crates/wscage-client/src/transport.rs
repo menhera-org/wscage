@@ -8,7 +8,7 @@ use bytes::{Buf as _, Bytes};
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, ServerName};
 use std::net::{IpAddr, SocketAddr};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, DuplexStream};
@@ -28,10 +28,50 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 /// Covers DNS, the proxy, TLS and the WebSocket opening.
 const DEADLINE: Duration = Duration::from_secs(10);
 
-pub fn tls_config(ca_file: Option<&Path>) -> Res<rustls::ClientConfig> {
-    let mut roots = rustls::RootCertStore {
-        roots: webpki_roots::TLS_SERVER_ROOTS.into(),
-    };
+/// Files and directories that the environment selects as the system's store.
+pub fn env_roots() -> Vec<PathBuf> {
+    let get = |n| std::env::var_os(n).unwrap_or_default();
+    let mut paths: Vec<PathBuf> = std::env::split_paths(&get("SSL_CERT_DIR")).collect();
+    paths.push(get("SSL_CERT_FILE").into());
+    paths.push(get("REQUESTS_CA_BUNDLE").into());
+    paths.retain(|p| !p.as_os_str().is_empty());
+    paths
+}
+
+/// `system` replaces the built-in roots with the environment's certificates or else the system's
+/// store. A `ca_file` adds to any of them.
+fn roots(system: bool, ca_file: Option<&Path>) -> Res<rustls::RootCertStore> {
+    use rustls_native_certs::{load_certs_from_paths, load_native_certs};
+    let mut roots = rustls::RootCertStore::empty();
+    if system {
+        let env = env_roots();
+        let found: Vec<_> = if env.is_empty() {
+            vec![load_native_certs()]
+        } else {
+            let load = |p: &PathBuf| match p.is_dir() {
+                true => load_certs_from_paths(None, Some(p)),
+                false => load_certs_from_paths(Some(p), None),
+            };
+            env.iter().map(load).collect()
+        };
+        let mut why = None;
+        for f in found {
+            roots.add_parsable_certificates(f.certs);
+            why = why.or(f.errors.into_iter().next());
+        }
+        if roots.is_empty() {
+            // Never fall back to the built-in roots.
+            let from = if env.is_empty() {
+                "the system's trust store"
+            } else {
+                "SSL_CERT_FILE, SSL_CERT_DIR or REQUESTS_CA_BUNDLE"
+            };
+            let why = why.map_or(String::new(), |e| format!(": {e}"));
+            return Err(format!("no usable certificate in {from}{why}"));
+        }
+    } else {
+        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    }
     if let Some(p) = ca_file {
         let fail = |e: &dyn std::fmt::Display| format!("cannot load ca_file {}: {e}", p.display());
         for cert in CertificateDer::pem_file_iter(p).map_err(|e| fail(&e))? {
@@ -40,6 +80,11 @@ pub fn tls_config(ca_file: Option<&Path>) -> Res<rustls::ClientConfig> {
                 .map_err(|e| fail(&e))?;
         }
     }
+    Ok(roots)
+}
+
+fn tls_config(system_roots: bool, ca_file: Option<&Path>) -> Res<rustls::ClientConfig> {
+    let roots = roots(system_roots, ca_file)?;
     // DECISION(2026-12-29): the outer TLS uses ring. Why: it cross-compiles to every musl target
     //   with only a C compiler, and the native protocol supplies the post-quantum protection.
     //   Rejected: aws-lc-rs (needs CMake and more target support).
@@ -56,36 +101,38 @@ pub async fn connect(
     ep: &Endpoint,
     route: Option<&Proxy>,
     version: HttpVersion,
+    system_roots: bool,
     ca_file: Option<&Path>,
 ) -> Res<Ws> {
     if version == HttpVersion::H3 && route.is_some() {
         return Err("HTTP/3 cannot use a forward proxy".into());
     }
     let dial = async {
+        let tunnel = || tunnel(ep, route, system_roots);
         if !ep.tls {
-            return http1(tunnel(ep, route).await?, ep).await;
+            return http1(tunnel().await?, ep).await;
         }
-        let tls = tls_config(ca_file)?;
+        let tls = tls_config(system_roots, ca_file)?;
+        let start_tls =
+            async |tls, alpn: &[&[u8]]| handshake_tls(tunnel().await?, &ep.host, tls, alpn).await;
         match version {
             HttpVersion::H3 => http3(ep, tls).await,
-            HttpVersion::Http1 => {
-                http1(start_tls(ep, route, tls, &[b"http/1.1"]).await?.0, ep).await
-            }
-            HttpVersion::H2 => match start_tls(ep, route, tls, &[b"h2"]).await? {
+            HttpVersion::Http1 => http1(start_tls(tls, &[b"http/1.1"]).await?.0, ep).await,
+            HttpVersion::H2 => match start_tls(tls, &[b"h2"]).await? {
                 (s, true) => http2(s, ep)
                     .await?
                     .ok_or("the gateway does not support WebSocket over HTTP/2".into()),
                 _ => Err("the gateway did not negotiate HTTP/2".into()),
             },
             HttpVersion::Auto => {
-                let (s, h2) = start_tls(ep, route, tls.clone(), &[b"h2", b"http/1.1"]).await?;
+                let (s, h2) = start_tls(tls.clone(), &[b"h2", b"http/1.1"]).await?;
                 if !h2 {
                     return http1(s, ep).await;
                 }
                 match http2(s, ep).await? {
                     Some(ws) => Ok(ws),
                     // Nothing was submitted yet, so that a second connection repeats nothing.
-                    None => http1(start_tls(ep, route, tls, &[b"http/1.1"]).await?.0, ep).await,
+                    None => http1(start_tls(tls, &[b"http/1.1"]).await?.0, ep).await,
                 }
             }
         }
@@ -130,7 +177,7 @@ async fn tcp(host: &Host, port: u16) -> Res<TcpStream> {
 }
 
 /// A byte stream to the gateway's TCP port, through the selected proxy if there is one.
-async fn tunnel(ep: &Endpoint, route: Option<&Proxy>) -> Res<Box<dyn Io>> {
+async fn tunnel(ep: &Endpoint, route: Option<&Proxy>, system_roots: bool) -> Res<Box<dyn Io>> {
     let Some(p) = route else {
         return Ok(Box::new(tcp(&ep.host, ep.port).await?));
     };
@@ -139,7 +186,8 @@ async fn tunnel(ep: &Endpoint, route: Option<&Proxy>) -> Res<Box<dyn Io>> {
             let mut s: Box<dyn Io> = Box::new(tcp(&p.host, p.port).await?);
             if p.scheme == Scheme::Https {
                 // The gateway's private CA has no say over the proxy.
-                s = handshake_tls(s, &p.host, tls_config(None)?, &[b"http/1.1"])
+                let tls = tls_config(system_roots, None)?;
+                s = handshake_tls(s, &p.host, tls, &[b"http/1.1"])
                     .await
                     .map_err(|e| format!("proxy {e}"))?
                     .0;
@@ -176,15 +224,6 @@ async fn tunnel(ep: &Endpoint, route: Option<&Proxy>) -> Res<Box<dyn Io>> {
             Err(last)
         }
     }
-}
-
-async fn start_tls(
-    ep: &Endpoint,
-    route: Option<&Proxy>,
-    config: rustls::ClientConfig,
-    alpn: &[&[u8]],
-) -> Res<(Box<dyn Io>, bool)> {
-    handshake_tls(tunnel(ep, route).await?, &ep.host, config, alpn).await
 }
 
 /// Returns the stream and whether HTTP/2 was negotiated.
@@ -446,4 +485,55 @@ async fn http3(ep: &Endpoint, mut tls: rustls::ClientConfig) -> Res<Ws> {
         drop(send);
     });
     Ok(websocket(Box::new(ours)).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs itself again for each case, because environment variables select the system's store.
+    #[test]
+    fn root_selection() {
+        const VARS: [&str; 3] = ["SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "SSL_CERT_DIR"];
+        if let Ok(want) = std::env::var("WSCAGE_TEST_ROOTS") {
+            let want: usize = want.parse().unwrap();
+            assert_eq!(roots(true, None).map_or(0, |r| r.len()), want);
+            // Without the option, the environment changes nothing.
+            let built_in = webpki_roots::TLS_SERVER_ROOTS;
+            assert_eq!(roots(false, None).unwrap().roots, built_in);
+            let more = roots(false, Some(Path::new("a"))).unwrap();
+            assert_eq!(more.len(), built_in.len() + 1);
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("wscage-roots-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("empty")).unwrap();
+        for name in ["a", "b"] {
+            let key = rcgen::KeyPair::generate().unwrap();
+            let cert = rcgen::CertificateParams::new(vec![name.into()]).unwrap();
+            std::fs::write(dir.join(name), cert.self_signed(&key).unwrap().pem()).unwrap();
+        }
+        for (values, want) in [
+            (["a", "", ""], "1"),
+            (["", "b", ""], "1"),
+            (["", ".", ""], "2"),
+            (["", "", "."], "2"),
+            (["a", "b", ""], "2"),
+            (["a", "missing", ""], "1"),
+            (["missing", "", ""], "0"),
+            (["", "", "empty"], "0"),
+        ] {
+            let mut run = std::process::Command::new(std::env::current_exe().unwrap());
+            run.args(["--exact", "transport::tests::root_selection"])
+                .current_dir(&dir)
+                .env("WSCAGE_TEST_ROOTS", want)
+                .envs(VARS.into_iter().zip(values));
+            let out = run.output().unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success() && text.contains("1 passed"),
+                "{values:?}: {text}"
+            );
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
