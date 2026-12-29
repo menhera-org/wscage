@@ -1,7 +1,7 @@
 # wscage and wscaged
 
 **Disposable Linux terminals and TCP forwarding over untrusted WebSockets**  
-Revision 21 · 29 December 2026 · Coding agent handoff and protocol proposal
+Revision 22 · 29 December 2026 · Coding agent handoff and protocol proposal
 
 The Rust client and server mutually authenticate a fresh hybrid key exchange. From the first identity proof onward, they exchange only AEAD-protected binary CBOR records, whether the transport is WSS or explicitly selected plain WS. Each terminal stream gets one unprivileged shell, a private PTY and disposable storage. Each TCP stream connects to a client-supplied hostname or IP address and TCP port. A profile can enable multiple independent streams on one authenticated connection.
 
@@ -362,7 +362,9 @@ The first-use message applies only to connection attempts. Local key generation,
 
 The standard path for this project is `/.well-known/wscage/<SERVER_UUID>/ws`. The `wscage` suffix has no IANA registration in the registry checked for this revision. Opening a session requires no status or metrics request.
 
-Select exactly one of `authority` and `url` per named client gateway. With `authority`, construct the default path and choose WSS unless `--no-tls` is present. With `url`, preserve the supplied scheme, explicit port, path and query. Apply the client port table when a port is omitted. Both forms require a separate `server_uuid`. If an explicit URL uses the reserved `/.well-known/wscage/` namespace, require the exact expected UUID and `ws` suffix. Reject conflicting paths locally. Always require the WebSocket subprotocol `wscage.v2`.
+The gateway serves the same routes under `/api/v1/wscage/<SERVER_UUID>/`, for sites that cannot publish `/.well-known/`. The global client option `--use-api` selects that prefix for an address or named gateway with a standard path, and keeps the query. It is an error for a custom path. The client never tries the other prefix on its own. The prefix has no effect on pins or identities. A mux attachment must match the broker's path.
+
+Select exactly one of `authority` and `url` per named client gateway. With `authority`, construct the default path and choose WSS unless `--no-tls` is present. With `url`, preserve the supplied scheme, explicit port, path and query. Apply the client port table when a port is omitted. Both forms require a separate `server_uuid`. If an explicit URL uses the reserved `/.well-known/wscage/` or `/api/v1/wscage/` namespace, require the exact expected UUID and `ws` suffix. Reject conflicting paths locally. Always require the WebSocket subprotocol `wscage.v2`.
 
 A custom external route is possible behind a reverse proxy. For example, replacing the `authority` line in `[gateways.operations]` with `url = "wss://edge.example.org:8443/a//b%2Fc?x=1&x=2&empty=&q=a+b%23"` sends the exact request target `/a//b%2Fc?x=1&x=2&empty=&q=a+b%23`. The proxy must rewrite it to the specific server's canonical WebSocket path. The standalone daemon has no custom-path or wildcard handler.
 
@@ -565,7 +567,7 @@ Advertise the actual reachable HTTP/3 port via Alt-Svc on authorized-origin HTTP
 
 ### Standalone HTTP routing
 
-Expose exactly three paths per profile, only on its referenced ingress. Build a lookup from `(ingress key, raw path)` to `(profile UUID, handler)` for the active generation. Expand `<SERVER_UUID>` using that profile's configured UUID. The receiving listener determines the ingress. Host, SNI, forwarded headers and query parameters cannot select a different ingress. A valid UUID on the wrong ingress gets the same generic 404 as an unknown UUID, including for status and metrics.
+Expose exactly three routes per profile, `ws`, `status` and `metrics`, only on its referenced ingress. Serve each under two prefixes, `/.well-known/wscage/<SERVER_UUID>/` and `/api/v1/wscage/<SERVER_UUID>/`, with identical behavior. The table below lists the first prefix only. Build a lookup from `(ingress key, raw path)` to `(profile UUID, handler)` for the active generation. Expand `<SERVER_UUID>` using that profile's configured UUID. The receiving listener determines the ingress. Host, SNI, forwarded headers and query parameters cannot select a different ingress. A valid UUID on the wrong ingress gets the same generic 404 as an unknown UUID, including for status and metrics.
 
 Compare the raw, case-sensitive path bytes before the first literal `?`. The query never changes route selection. Dispatch paths before checking methods, upgrade headers or authentication. Match without percent-decoding, slash folding, trailing-slash removal, dot-segment cleanup or redirects. A syntactically invalid HTTP request may fail at the HTTP parser before routing.
 
@@ -577,7 +579,7 @@ Compare the raw, case-sensitive path bytes before the first literal `?`. The que
 | `/.well-known/wscage/<SERVER_UUID>/status` | GET | A JSON snapshot with the selected profile’s status and the gateway signing public keys |
 | `/.well-known/wscage/<SERVER_UUID>/status` | HEAD | Same response headers as GET, without a body |
 | `/.well-known/wscage/<SERVER_UUID>/metrics` | GET or HEAD | Prometheus text exposition. HEAD omits the body. |
-| Any of the three known paths | Unsupported method | 405 with the applicable Allow header |
+| Any known path | Unsupported method | 405 with the applicable Allow header |
 | **Every other path** | **Any method, including an attempted WebSocket upgrade** | **404**, no redirect, discovery response or alternate application route |
 
 Return the same generic 404 for a missing, malformed or wrong UUID, for the UUID-less ws, status and metrics endpoints, and for `/`, `/metrics`, the bare UUID prefix, trailing slashes, alternate case, encoded equivalents and administrative URLs. Never disclose the expected UUID, keys or route hints in a 404 response. Keep the server catch-all route unconditionally closed. Deployments needing arbitrary public routes can rewrite those upstream to the exact standalone path.

@@ -1,4 +1,4 @@
-.TH WSCAGE 1 2026-12-29 "wscage 0.1.1" "User Commands"
+.TH WSCAGE 1 2026-12-29 "wscage 0.1.2" "User Commands"
 .SH NAME
 wscage \- disposable terminals and TCP forwarding over untrusted WebSockets
 .SH SYNOPSIS
@@ -48,7 +48,7 @@ selects a profile of the gateway. A
 .I gateway
 is an address of the form
 .IR UUID @ HOST [: PORT ],
-a WebSocket URL with the standard path, or the name of an entry in
+a WebSocket URL with one of the two standard paths, or the name of an entry in
 .IR config.toml .
 The first form of the command, without a subcommand, accepts only the first two.
 .SH COMMANDS
@@ -96,6 +96,17 @@ It is created with mode 0700 when something is first written to it.
 Read settings from this file instead of
 .IR config.toml .
 Keys and pins stay in the directory.
+.TP
+.B \-\-use\-api
+Request
+.RI /api/v1/wscage/ UUID /ws
+from the gateway instead of
+.RI /.well\-known/wscage/ UUID /ws.
+This needs
+.B wscaged
+0.1.2 or later. It fails for a gateway whose URL in
+.I config.toml
+has a path of its own, and has no effect on commands that do not connect.
 .SS Connection options
 .TP
 .B \-\-no\-tls

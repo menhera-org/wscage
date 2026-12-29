@@ -38,6 +38,9 @@ struct Cli {
     /// Settings file to use instead of config.toml in the wscage directory
     #[arg(long, value_name = "PATH", global = true)]
     config: Option<PathBuf>,
+    /// Request /api/v1/wscage/<UUID>/ws from the gateway instead of /.well-known/wscage/<UUID>/ws
+    #[arg(long, global = true)]
+    use_api: bool,
     #[command(subcommand)]
     command: Option<Cmd>,
     /// Direct address: <UUID>@<HOST>[:PORT], or a WebSocket URL with the standard path
@@ -191,7 +194,7 @@ fn run(cli: Cli) -> Result<u8, (u8, String)> {
         Some(Cmd::Completions { shell }) => return local(completions(&shell)),
     };
     Store::open(home)
-        .and_then(|s| connection(&s, cli.config, &gateway, connect, what))
+        .and_then(|s| connection(&s, cli.config, cli.use_api, &gateway, connect, what))
         .map_err(|e| (CONNECTION_FAILED, e))
 }
 
@@ -204,6 +207,7 @@ enum What {
 fn connection(
     store: &Store,
     config: Option<PathBuf>,
+    use_api: bool,
     gateway: &str,
     args: ConnectArgs,
     what: What,
@@ -212,6 +216,9 @@ fn connection(
     let config = Config::load(store, config.as_deref())?;
     let mut target = config.resolve(gateway, args.no_tls, args.identity.as_deref())?;
     target.system_roots |= args.system_roots;
+    if use_api {
+        target.endpoint.use_api()?;
+    }
     let open = match &what {
         What::Proxy(dest) => {
             let (dest, port) = addr::parse_dest(dest).map_err(|e| format!("destination: {e}"))?;
@@ -390,6 +397,9 @@ mod tests {
             &["proxy", G, "a.example:22", "--tofu"],
             &["mux", "--no-tls", G],
             &["--system-roots", G],
+            &["--use-api", G],
+            &["--use-api", "terminal", "--no-tls", G],
+            &["mux", "--use-api", "alias"],
             &["keygen"],
             &["--home", "/x", "keygen"],
             &["keygen", "--home", "/x"],

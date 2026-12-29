@@ -11,6 +11,7 @@ status() {
     curl --noproxy '*' -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:10987$1"
 }
 test "$(status "/.well-known/wscage/$uuid/status")" = 503
+test "$(status "/api/v1/wscage/$uuid/status")" = 503
 test "$(status /)" = 404
 
 # A repeated configuration changes neither the identity nor the settings.

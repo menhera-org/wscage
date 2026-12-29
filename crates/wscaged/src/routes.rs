@@ -1,4 +1,4 @@
-//! The three public paths of a profile, independent of the HTTP version. Everything here is
+//! The three public routes of a profile, independent of the HTTP version. Everything here is
 //! reachable without authentication, so it neither names other profiles nor explains refusals.
 
 use std::collections::HashMap;
@@ -18,10 +18,14 @@ pub enum Handler {
     Metrics,
 }
 
+/// Both lead to the same routes.
+const PREFIXES: [&str; 2] = ["/.well-known/wscage/", "/api/v1/wscage/"];
+
 /// Compares the raw bytes before the first `?`. Nothing is decoded or normalized.
 pub fn parse(target: &str) -> Option<(Uuid, Handler)> {
     let path = target.split('?').next()?;
-    let (uuid, name) = path.strip_prefix("/.well-known/wscage/")?.split_once('/')?;
+    let rest = PREFIXES.iter().find_map(|p| path.strip_prefix(p))?;
+    let (uuid, name) = rest.split_once('/')?;
     let handler = match name {
         "ws" => Handler::Ws,
         "status" => Handler::Status,
@@ -324,8 +328,12 @@ mod tests {
 
     #[test]
     fn only_exact_paths_exist() {
+        PREFIXES.into_iter().for_each(exact_paths);
+    }
+
+    fn exact_paths(prefix: &str) {
         let s = site(Health::Ready);
-        let at = |suffix: &str| format!("/.well-known/wscage/{ID}{suffix}");
+        let at = |suffix: &str| format!("{prefix}{ID}{suffix}");
         for (method, suffix, want) in [
             ("GET", "/status", 200),
             ("HEAD", "/status?x=/ws", 200),
@@ -351,8 +359,9 @@ mod tests {
             "/",
             "/metrics",
             "*",
-            "/.well-known/wscage/ws",
-            "/.well-known/wscage/9acd4590-dacf-447b-82ce-a0d12ac926d1/status",
+            &format!("{prefix}ws"),
+            &format!("{prefix}9acd4590-dacf-447b-82ce-a0d12ac926d1/status"),
+            &at("/status")[1..],
             &at("/status").to_uppercase(),
             &at("/status").replace("6d725cab", "6D725CAB"),
         ] {

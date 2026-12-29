@@ -503,9 +503,11 @@ fn streams_over_every_transport(t: &mut Test) {
     }
     fs::write("/root/.wscage/config.toml", settings).unwrap();
     echo(&["--no-tls", &t.gateway], V6);
+    echo(&["--no-tls", "--use-api", &t.gateway], V6);
     echo(&["--no-tls", &t.gateway], "target.test");
     for v in ["http1", "h2", "h3"] {
         echo(&[v], V4);
+        echo(&["--use-api", v], V4);
         let (status, out) = shell(&format!("terminal {v}"), "echo $((6*7))\nexit 3\n");
         assert!(status == 3 && out.contains("\n42\n"), "{v}: {out}");
     }

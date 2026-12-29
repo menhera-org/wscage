@@ -5,7 +5,7 @@ resolver = "3"
 
 [workspace.package]
 # For wscage, wscage-client and wscaged, which `wscaged install-systemd` requires to be equal.
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0 OR MPL-2.0"
@@ -14,8 +14,8 @@ authors = ["metastable-void <mori@menhera.ad.jp>"]
 
 [workspace.dependencies]
 wscage-protocol = { version = "0.1.0", path = "crates/wscage-protocol" }
-wscage-client = { version = "0.1.1", path = "crates/wscage-client" }
-wscaged = { version = "0.1.1", path = "crates/wscaged", default-features = false }
+wscage-client = { version = "0.1.2", path = "crates/wscage-client" }
+wscaged = { version = "0.1.2", path = "crates/wscaged", default-features = false }
 wscaged-runtime = { version = "0.1.0", path = "crates/wscaged-runtime" }
 wscaged-linux = { version = "0.1.0", path = "crates/wscaged-linux" }
 

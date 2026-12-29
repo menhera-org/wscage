@@ -65,14 +65,16 @@ To give a key less access than another one, create two profiles and two principa
 ## Publish the gateway
 
 By default a reverse proxy on the same host terminates TLS and forwards WebSockets to
-`127.0.0.1:10987` with HTTP/1.1. It must pass this path unchanged:
+`127.0.0.1:10987` with HTTP/1.1. It must pass at least one of these paths unchanged:
 
 ```
 /.well-known/wscage/<UUID>/ws
+/api/v1/wscage/<UUID>/ws
 ```
 
-Two more paths below the same prefix, `status` and `metrics`, are for monitoring. Do not forward them
-if the public should not see them.
+Clients use the first unless they pass `--use-api`. Two more paths below each prefix, `status` and
+`metrics`, are for monitoring. If the public should not see them, do not forward them for either prefix.
+Versions before 0.1.2 serve only the first prefix, so check existing proxy rules when you upgrade.
 
 `wscaged` can also serve HTTPS with HTTP/1.1, HTTP/2 and HTTP/3 itself, see `examples/50-tls.toml`.
 After a renewal of the certificate, run `systemctl reload wscaged`. Existing connections continue.

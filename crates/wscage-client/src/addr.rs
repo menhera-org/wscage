@@ -12,6 +12,8 @@ pub type Uuid = [u8; 16];
 /// Default port of the daemon's cleartext listener.
 pub const DIRECT_PORT: u16 = 10987;
 const WELL_KNOWN: &str = "/.well-known/wscage/";
+/// The same routes for sites that cannot publish `/.well-known/`.
+const API: &str = "/api/v1/wscage/";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Host {
@@ -54,6 +56,16 @@ impl Endpoint {
         } else {
             self.authority()
         }
+    }
+
+    /// Switches a standard path to its API form.
+    pub fn use_api(&mut self) -> Result<(), String> {
+        if let Some(rest) = self.target.strip_prefix(WELL_KNOWN) {
+            self.target = format!("{API}{rest}");
+        } else if !self.target.starts_with(API) {
+            return Err("--use-api conflicts with the custom path of this gateway".into());
+        }
+        Ok(())
     }
 }
 
@@ -175,10 +187,16 @@ fn path(target: &str) -> &str {
     target.split_once('?').map_or(target, |(p, _)| p)
 }
 
+/// What follows the prefix of a standard path.
+fn standard(target: &str) -> Option<&str> {
+    let p = path(target);
+    p.strip_prefix(WELL_KNOWN).or_else(|| p.strip_prefix(API))
+}
+
 /// A URL from a named gateway, whose UUID is configured separately.
 pub fn from_url(url: &str, uuid: Uuid, no_tls: bool) -> Result<Endpoint, String> {
     let (tls, host, port, target) = split_url(url, no_tls)?;
-    if path(&target).starts_with(WELL_KNOWN) && path(&target) != canonical_path(&uuid) {
+    if standard(&target).is_some_and(|p| p != format!("{}/ws", format_uuid(&uuid))) {
         return Err("the gateway URL path does not match server_uuid".into());
     }
     Ok(Endpoint {
@@ -190,15 +208,14 @@ pub fn from_url(url: &str, uuid: Uuid, no_tls: bool) -> Result<Endpoint, String>
     })
 }
 
-/// A direct operand: `UUID@authority`, or a full URL with the canonical path.
+/// A direct operand: `UUID@authority`, or a full URL with a standard path.
 pub fn parse_direct(s: &str, no_tls: bool) -> Result<Endpoint, String> {
     if s.contains("://") {
         let (_, _, _, target) = split_url(s, no_tls)?;
-        let uuid = path(&target)
-            .strip_prefix(WELL_KNOWN)
+        let uuid = standard(&target)
             .and_then(|p| p.strip_suffix("/ws"))
             .and_then(parse_uuid)
-            .ok_or("a gateway URL needs the path /.well-known/wscage/<UUID>/ws; use a named gateway for other paths")?;
+            .ok_or("a gateway URL needs the path /.well-known/wscage/<UUID>/ws or /api/v1/wscage/<UUID>/ws; use a named gateway for other paths")?;
         return from_url(s, uuid, no_tls);
     }
     let (uuid, authority) = s.split_once('@').ok_or("expected <UUID>@<host>[:port]")?;
@@ -332,12 +349,32 @@ mod tests {
             "/a b",
             "/é",
             "/.well-known/wscage/x/ws",
+            "/api/v1/wscage/x/ws",
         ] {
             assert!(
                 from_url(&format!("ws://h{bad}"), uuid, false).is_err(),
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn api_paths() {
+        let api = format!("/api/v1/wscage/{U}/ws");
+        for (s, want) in [
+            (format!("{U}@h.example"), api.clone()),
+            (
+                format!("wss://h.example/.well-known/wscage/{U}/ws?a=1"),
+                format!("{api}?a=1"),
+            ),
+            (format!("wss://h.example{api}"), api.clone()),
+        ] {
+            let mut e = parse_direct(&s, false).unwrap();
+            e.use_api().unwrap();
+            assert_eq!(e.target, want, "{s}");
+        }
+        let mut e = from_url("wss://h.example/x", parse_uuid(U).unwrap(), false).unwrap();
+        assert!(e.use_api().is_err() && e.target == "/x");
     }
 
     #[test]
