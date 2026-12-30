@@ -214,7 +214,7 @@ async fn tunnel(
                 s = handshake_tls(s, &p.host, tls, &[b"http/1.1"]).await?.0;
             }
             stage.set(REQUEST);
-            proxy::http_connect(&mut s, p, &ep.host, ep.port).await?;
+            proxy::http_connect(&mut s, p, ep).await?;
             Ok(s)
         }
         Scheme::Socks5 | Scheme::Socks5h => {
@@ -286,10 +286,11 @@ async fn websocket(io: Box<dyn Io>) -> Ws {
 async fn http1(mut s: Box<dyn Io>, ep: &Endpoint) -> Res<Ws> {
     let key = generate_key();
     let req = format!(
-        "GET {} HTTP/1.1\r\nHost: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+        "GET {} HTTP/1.1\r\nHost: {}\r\n{}Upgrade: websocket\r\nConnection: Upgrade\r\n\
          Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: {SUBPROTOCOL}\r\n\r\n",
         ep.target,
-        ep.http_authority()
+        ep.http_authority(),
+        ep.header_lines()
     );
     let io = |e: std::io::Error| format!("WebSocket opening failed: {e}");
     s.write_all(req.as_bytes()).await.map_err(io)?;
@@ -341,11 +342,17 @@ fn extended_connect(ep: &Endpoint) -> Res<http::request::Builder> {
         .path_and_query(ep.target.as_str())
         .build()
         .map_err(|_| "the gateway address cannot be expressed as an HTTP request")?;
-    Ok(http::Request::builder()
+    let mut req = http::Request::builder()
         .method(http::Method::CONNECT)
+        // Becomes `:authority`, which replaces the Host header (RFC 9113, section 8.3.1).
         .uri(uri)
+        .header("accept", "*/*")
         .header("sec-websocket-version", "13")
-        .header("sec-websocket-protocol", SUBPROTOCOL))
+        .header("sec-websocket-protocol", SUBPROTOCOL);
+    if let Some(v) = &ep.user_agent {
+        req = req.header("user-agent", v);
+    }
+    Ok(req)
 }
 
 fn check_response<T>(res: &http::Response<T>) -> Res<()> {
@@ -560,6 +567,31 @@ mod tests {
             );
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn request_headers() {
+        let u = "6d725cab-d0e2-4a53-81f7-2985417b6140@h.example:8443";
+        let mut ep = crate::addr::parse_direct(u, false).unwrap();
+        for agent in [None, Some("x/1 (y)")] {
+            ep.user_agent = agent.map(http::HeaderValue::from_static);
+            let (ours, mut theirs) = tokio::io::duplex(4096);
+            let read = async {
+                let head = proxy::read_head(&mut theirs).await.unwrap();
+                drop(theirs);
+                String::from_utf8(head).unwrap()
+            };
+            let (_, head) = tokio::join!(http1(Box::new(ours), &ep), read);
+            let sent = |name: &str| head.lines().find_map(|l| l.strip_prefix(name));
+            assert_eq!(sent("Host: "), Some("h.example:8443"));
+            assert_eq!(sent("Accept: "), Some("*/*"));
+            assert_eq!(sent("User-Agent: "), agent);
+            let req = extended_connect(&ep).unwrap().body(()).unwrap();
+            let sent = |name: &str| req.headers().get(name).map(|v| v.to_str().unwrap());
+            assert_eq!(req.uri().authority().unwrap(), "h.example:8443");
+            assert_eq!(sent("accept"), Some("*/*"));
+            assert_eq!(sent("user-agent"), agent);
+        }
     }
 
     /// Each fake proxy reads once per answer, sends it and closes at the end.

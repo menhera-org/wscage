@@ -56,6 +56,14 @@ fn direct_operand(s: &str) -> Result<String, String> {
     addr::parse_direct(s, false).map(|_| s.into())
 }
 
+/// Accepts only what cannot end the header or change on the way.
+fn user_agent(s: &str) -> Result<http::HeaderValue, &'static str> {
+    if s.is_empty() || s.trim() != s {
+        return Err("must not be empty or begin or end with a space");
+    }
+    http::HeaderValue::from_str(s).map_err(|_| "must consist of printable ASCII characters")
+}
+
 #[derive(Subcommand)]
 enum Cmd {
     /// Open one terminal
@@ -138,8 +146,11 @@ struct ConnectArgs {
     /// http, https, socks5 or socks5h URL, or 'direct'; overrides the environment
     #[arg(long, value_name = "URL")]
     forward_proxy: Option<String>,
+    /// Send this User-Agent header to the gateway and an HTTP proxy; none is sent by default
+    #[arg(long, value_name = "TEXT", value_parser = user_agent)]
+    ua: Option<http::HeaderValue>,
     /// Attach to a running 'wscage mux' instead of connecting
-    #[arg(long, conflicts_with_all = ["ask_tofu", "tofu"])]
+    #[arg(long, conflicts_with_all = ["ask_tofu", "tofu", "ua"])]
     mux: bool,
 }
 
@@ -216,6 +227,7 @@ fn connection(
     let config = Config::load(store, config.as_deref())?;
     let mut target = config.resolve(gateway, args.no_tls, args.identity.as_deref())?;
     target.system_roots |= args.system_roots;
+    target.endpoint.user_agent = args.ua;
     if use_api {
         target.endpoint.use_api()?;
     }
@@ -400,6 +412,7 @@ mod tests {
             &["--use-api", G],
             &["--use-api", "terminal", "--no-tls", G],
             &["mux", "--use-api", "alias"],
+            &["mux", "--ua", "Mozilla/5.0 (X11; Linux x86_64)", G],
             &["keygen"],
             &["--home", "/x", "keygen"],
             &["keygen", "--home", "/x"],
@@ -421,6 +434,11 @@ mod tests {
             &["terminal"],
             &[G, "--tofu", "--ask-tofu"],
             &["terminal", G, "--mux", "--tofu"],
+            &["terminal", G, "--mux", "--ua", "x"],
+            &["--ua", "x\r\nHost: other", G],
+            &["--ua", "é", G],
+            &["--ua", " x", G],
+            &["--ua", "", G],
             &[
                 "terminal",
                 G,

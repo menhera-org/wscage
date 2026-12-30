@@ -41,6 +41,8 @@ pub struct Endpoint {
     /// Exact request target. May contain sensitive routing parameters, so never display it.
     pub target: String,
     pub uuid: Uuid,
+    /// Sent with the WebSocket request if present.
+    pub user_agent: Option<http::HeaderValue>,
 }
 
 impl Endpoint {
@@ -56,6 +58,13 @@ impl Endpoint {
         } else {
             self.authority()
         }
+    }
+
+    /// HTTP/1.1 header lines for the gateway and an HTTP proxy alike. Each adds its own Host.
+    pub fn header_lines(&self) -> String {
+        let agent = self.user_agent.as_ref().and_then(|v| v.to_str().ok());
+        let agent = agent.map_or(String::new(), |v| format!("User-Agent: {v}\r\n"));
+        agent + "Accept: */*\r\n"
     }
 
     /// Switches a standard path to its API form.
@@ -133,6 +142,7 @@ pub fn from_authority(authority: &str, uuid: Uuid, no_tls: bool) -> Result<Endpo
         port,
         target: canonical_path(&uuid),
         uuid,
+        user_agent: None,
     })
 }
 
@@ -205,6 +215,7 @@ pub fn from_url(url: &str, uuid: Uuid, no_tls: bool) -> Result<Endpoint, String>
         port,
         target,
         uuid,
+        user_agent: None,
     })
 }
 

@@ -1,7 +1,7 @@
 # wscage and wscaged
 
 **Disposable Linux terminals and TCP forwarding over untrusted WebSockets**  
-Revision 23 · 29 December 2026 · Coding agent handoff and protocol proposal
+Revision 24 · 30 December 2026 · Coding agent handoff and protocol proposal
 
 The Rust client and server mutually authenticate a fresh hybrid key exchange. From the first identity proof onward, they exchange only AEAD-protected binary CBOR records, whether the transport is WSS or explicitly selected plain WS. Each terminal stream gets one unprivileged shell, a private PTY and disposable storage. Each TCP stream connects to a client-supplied hostname or IP address and TCP port. A profile can enable multiple independent streams on one authenticated connection.
 
@@ -363,6 +363,8 @@ The first-use message applies only to connection attempts. Local key generation,
 The standard path for this project is `/.well-known/wscage/<SERVER_UUID>/ws`. The `wscage` suffix has no IANA registration in the registry checked for this revision. Opening a session requires no status or metrics request.
 
 The gateway serves the same routes under `/api/v1/wscage/<SERVER_UUID>/`, for sites that cannot publish `/.well-known/`. The global client option `--use-api` selects that prefix for an address or named gateway with a standard path, and keeps the query. It is an error for a custom path. The client never tries the other prefix on its own. The prefix has no effect on pins or identities. A mux attachment must match the broker's path.
+
+The WebSocket request carries `Accept: */*` and the gateway authority, as the Host header in HTTP/1.1 and as `:authority` in HTTP/2 and HTTP/3. The client sends no User-Agent header by default. `--ua TEXT` adds one to the WebSocket request, in every HTTP version. The CONNECT request to an HTTP or HTTPS proxy carries the same Accept and User-Agent headers, and a Host header with the gateway's host and port. Reject empty values, surrounding spaces, control characters and non-ASCII text locally. The option conflicts with `--mux`, which sends no request. The header has no authority at the gateway.
 
 Select exactly one of `authority` and `url` per named client gateway. With `authority`, construct the default path and choose WSS unless `--no-tls` is present. With `url`, preserve the supplied scheme, explicit port, path and query. Apply the client port table when a port is omitted. Both forms require a separate `server_uuid`. If an explicit URL uses the reserved `/.well-known/wscage/` or `/api/v1/wscage/` namespace, require the exact expected UUID and `ws` suffix. Reject conflicting paths locally. Always require the WebSocket subprotocol `binary`.
 

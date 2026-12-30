@@ -1,6 +1,6 @@
 //! Forward proxies between this client and the gateway: selection, bypass and tunnels.
 
-use crate::addr::{Host, parse_authority};
+use crate::addr::{Endpoint, Host, parse_authority};
 use base64ct::Encoding as _;
 use std::net::{IpAddr, SocketAddr};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
@@ -216,8 +216,7 @@ fn bypass_item(item: &str, host: &Host, port: u16) -> Option<bool> {
 pub async fn http_connect<S: AsyncRead + AsyncWrite + Unpin>(
     s: &mut S,
     p: &Proxy,
-    host: &Host,
-    port: u16,
+    ep: &Endpoint,
 ) -> Res<()> {
     let mut auth = Zeroizing::new(String::new());
     if let Some((u, pw)) = &p.credentials {
@@ -225,7 +224,8 @@ pub async fn http_connect<S: AsyncRead + AsyncWrite + Unpin>(
         let b64 = Zeroizing::new(base64ct::Base64::encode_string(&plain));
         *auth = ["Proxy-Authorization: Basic ", &b64, "\r\n"].concat();
     }
-    let head = format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n");
+    let (to, lines) = (ep.authority(), ep.header_lines());
+    let head = format!("CONNECT {to} HTTP/1.1\r\nHost: {to}\r\n{lines}");
     // One allocation, because growing would leave a copy behind.
     let req = Zeroizing::new([&head, &**auth, "\r\n"].concat());
     let io = |e: std::io::Error| format!("proxy CONNECT failed: {e}");
@@ -499,12 +499,13 @@ mod tests {
     #[tokio::test]
     async fn tunnels_keep_early_bytes() {
         let p = Proxy::parse("http://u:p@h").unwrap();
-        let (host, _) = parse_authority("edge.example.org").unwrap();
+        let mut ep =
+            crate::addr::from_authority("edge.example.org", Default::default(), false).unwrap();
         let (mut a, mut b) = tokio::io::duplex(4096);
         b.write_all(b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n\r\nearly")
             .await
             .unwrap();
-        http_connect(&mut a, &p, &host, 443).await.unwrap();
+        http_connect(&mut a, &p, &ep).await.unwrap();
         let mut early = [0; 5];
         a.read_exact(&mut early).await.unwrap();
         assert_eq!(&early, b"early");
@@ -512,15 +513,15 @@ mod tests {
         let n = b.read(&mut req).await.unwrap();
         assert_eq!(
             std::str::from_utf8(&req[..n]).unwrap(),
-            "CONNECT edge.example.org:443 HTTP/1.1\r\nHost: edge.example.org:443\r\nProxy-Authorization: Basic dTpw\r\n\r\n"
+            "CONNECT edge.example.org:443 HTTP/1.1\r\nHost: edge.example.org:443\r\nAccept: */*\r\nProxy-Authorization: Basic dTpw\r\n\r\n"
         );
         b.write_all(b"HTTP/1.1 407 No\r\n\r\n").await.unwrap();
-        assert!(
-            http_connect(&mut a, &p, &host, 443)
-                .await
-                .unwrap_err()
-                .contains("407")
-        );
+        ep.user_agent = Some(http::HeaderValue::from_static("x/1"));
+        let e = http_connect(&mut a, &p, &ep).await.unwrap_err();
+        assert!(e.contains("407"));
+        let n = b.read(&mut req).await.unwrap();
+        let sent = std::str::from_utf8(&req[..n]).unwrap();
+        assert!(sent.contains("\r\nUser-Agent: x/1\r\nAccept: */*\r\n"));
     }
 
     #[tokio::test]
