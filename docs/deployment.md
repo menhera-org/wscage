@@ -7,9 +7,9 @@ unprivileged LXD or Incus containers.
 
 - 64-bit Linux with cgroup v2, OverlayFS in user namespaces, nftables and veth interfaces. Ubuntu
   26.04 is the target.
-- An IPv4 and an IPv6 prefix for terminals, routed to this host. Each terminal gets one address from
-  each prefix.
-- DNS resolvers outside those prefixes.
+- IP forwarding, so that terminals reach more than this host.
+- Optional: an IPv4 and an IPv6 prefix for terminals, routed to this host. Each terminal gets one
+  address from each prefix. Without them, terminals use private IPv4 addresses with NAT.
 - UIDs and GIDs that nothing else uses: two of each per terminal, 128 by default. Setup looks for a
   free range after the entries in `/etc/subuid` and `/etc/subgid`.
 
@@ -37,21 +37,32 @@ wscaged serve
 
 ## Site settings
 
-The first start fails until these exist. Put your settings in `/etc/wscaged.toml.d/`, with owner root
-and mode 0600, and leave `/etc/wscaged.toml` as setup created it.
+The service starts without further settings. Terminals then get addresses from `10.213.0.0/19`, which
+`wscaged` translates to the address of the host, and they use the resolvers of the host. They have no
+IPv6. If your network uses this range, configure a pool.
 
-1. Copy `examples/10-site.toml` to `/etc/wscaged.toml.d/10-site.toml` and change the prefixes and the
-   resolvers.
-2. Review `/etc/wscaged/exports.toml`. Terminals can read these host directories.
-   `examples/exports-ubuntu-26.04.toml` has the entries for Ubuntu 26.04.
-3. Enable forwarding, and allow the pools in the firewall of the host:
+Terminals cannot reach a resolver on a loopback address. With the stub of systemd-resolved
+(`127.0.0.53`), they use its upstream servers directly, without its per-link routing of names, its
+cache or DNS over TLS. With another local resolver, such as dnsmasq, set `network.dns`.
+
+1. Enable forwarding. `wscaged` does not change this setting. Without it, terminals reach only the
+   host:
 
    ```
    net.ipv4.ip_forward = 1
    net.ipv6.conf.all.forwarding = 1
    ```
 
-4. Start the service, or repeat `wscaged install-systemd`.
+   The second line is necessary only with an IPv6 pool. If the firewall of the host filters forwarded
+   traffic, as with Docker, allow the pools there.
+2. Review `/etc/wscaged/exports.toml`. Terminals can read these host directories. Setup listed the
+   usual ones. Setup before 0.1.4 left all entries commented out, and an upgrade does not change the
+   file.
+3. For routed addresses or other resolvers, copy `examples/10-site.toml` to
+   `/etc/wscaged.toml.d/10-site.toml` and change it. Put all your settings in this directory, with
+   owner root and mode 0600, and leave `/etc/wscaged.toml` as setup created it. If you set any pool,
+   `wscaged` does not translate addresses.
+4. Restart the service after changes of the network or the exports.
 
 ## Restrict what users can reach
 

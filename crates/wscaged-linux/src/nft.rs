@@ -254,7 +254,7 @@ impl Table {
                     a.big(2, priority as u32);
                 });
                 a.big(5, 1); // policy accept: other interfaces are not ours
-                a.text(7, "filter");
+                a.text(7, if hook == POSTROUTING { "nat" } else { "filter" });
             }
         });
         for r in rules {
@@ -283,6 +283,7 @@ const PREROUTING: u32 = 0;
 const INPUT: u32 = 1;
 const FORWARD: u32 = 2;
 const OUTPUT: u32 = 3;
+const POSTROUTING: u32 = 4;
 
 /// Destination policy of a profile.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -390,6 +391,14 @@ pub fn set_dial(nl: &Netlink, table: &str, uid: u32, to: IpAddr, port: u16) -> R
         Some((OUTPUT, -10)),
         vec![allow, user().verdict(Verdict::Drop)],
     );
+    t.commit(nl)
+}
+
+/// Gives connections from `pool` the address of the interface through which they leave.
+pub fn set_nat(nl: &Netlink, table: &str, pool: &Prefix) -> Res<()> {
+    let rule = Rule::new().address(true, EQ, pool).expr("masq", |_| {});
+    let mut t = Table::replace(table);
+    t.chain("postrouting", Some((POSTROUTING, 100)), vec![rule]);
     t.commit(nl)
 }
 

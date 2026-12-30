@@ -1,29 +1,5 @@
 # Host directories that terminals see. Every export is read-only and does not include other
 # file systems mounted below it. Review each entry: users can read all of its public files.
 #
-# Destinations must be below /usr, /opt, /etc/ssl/certs or /etc/alternatives. Example for
-# Ubuntu 26.04 on x86-64:
-#
-# [[export]]
-# source = "/usr/bin"
-# destination = "/usr/bin"
-#
-# [[export]]
-# source = "/usr/lib"
-# destination = "/usr/lib"
-#
-# [[export]]
-# source = "/usr/lib64"
-# destination = "/usr/lib64"
-#
-# [[export]]
-# source = "/usr/share"
-# destination = "/usr/share"
-#
-# [[export]]
-# source = "/etc/ssl/certs"
-# destination = "/etc/ssl/certs"
-#
-# [[export]]
-# source = "/etc/alternatives"
-# destination = "/etc/alternatives"
+# Setup listed the usual directories that exist on this host. Destinations must be below /usr,
+# /opt, /etc/ssl/certs or /etc/alternatives. A source cannot be a symbolic link.

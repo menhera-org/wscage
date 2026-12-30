@@ -16,6 +16,7 @@ use wscaged_linux::{Context as _, Res, ns};
 
 /// The cage's gateway for IPv6, on every session interface.
 const GATEWAY6: IpAddr = IpAddr::V6(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1));
+const NAT_TABLE: &str = "wscaged_nat";
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Entry {
@@ -130,6 +131,19 @@ impl Net {
             route: Netlink::route()?,
             filter: Netlink::netfilter()?,
         })
+    }
+
+    /// Translates the addresses of the private pool. With other pools, removes what an earlier
+    /// run may have left.
+    pub fn set_nat(&self, n: &Network) -> Res<()> {
+        match &n.ipv4_pool {
+            Some(p) if n.nat => nft::set_nat(&self.filter, NAT_TABLE, p),
+            _ => self.clear_nat(),
+        }
+    }
+
+    pub fn clear_nat(&self) -> Res<()> {
+        nft::remove(&self.filter, NAT_TABLE)
     }
 
     /// Installs or replaces the policy of a terminal.
@@ -270,6 +284,7 @@ mod tests {
         let n = Network {
             ipv4_pool: Some("10.9.0.0/24".parse().unwrap()),
             ipv6_pool: Some("fd00:9::/64".parse().unwrap()),
+            nat: false,
             dns: vec![],
         };
         let a = addresses(&n, 7);

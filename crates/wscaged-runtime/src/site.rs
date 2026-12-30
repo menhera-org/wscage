@@ -77,17 +77,8 @@ impl Site {
     /// Settings that must be supplied before terminals can work.
     pub fn unfinished(&self) -> Vec<&'static str> {
         let mut out = Vec::new();
-        if self.config.profiles.iter().any(|p| p.terminal) {
-            let n = &self.config.network;
-            if n.ipv4_pool.is_none() && n.ipv6_pool.is_none() {
-                out.push("network.ipv4_pool and network.ipv6_pool are unset");
-            }
-            if n.dns.is_empty() {
-                out.push("network.dns is empty");
-            }
-            if self.exports.is_empty() {
-                out.push("the export manifest has no entries");
-            }
+        if self.config.profiles.iter().any(|p| p.terminal) && self.exports.is_empty() {
+            out.push("the export manifest has no entries");
         }
         out
     }

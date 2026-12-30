@@ -39,10 +39,10 @@ On the server, as root, with both programs from the same release in one director
 wscaged install-systemd
 ```
 
-The command creates the configuration and the host key and starts the service. The start fails until
-the site's address pools, resolvers and exports are set. The
+The command creates the configuration and the host key and starts the service. Terminals get private
+IPv4 addresses with NAT and reach other machines once `net.ipv4.ip_forward` is 1. The
 [deployment guide](https://github.com/menhera-org/wscage/blob/main/docs/deployment.md) describes
-these settings. Repeat the command afterwards.
+routed addresses and how to restrict what users reach.
 
 | Step | Where | Command |
 |---|---|---|

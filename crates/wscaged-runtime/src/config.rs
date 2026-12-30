@@ -407,8 +407,20 @@ pub struct Runtime {
 pub struct Network {
     pub ipv4_pool: Option<Prefix>,
     pub ipv6_pool: Option<Prefix>,
+    /// Whether `ipv4_pool` is [`PRIVATE_POOL`], which needs address translation.
+    pub nat: bool,
+    /// Empty: the resolvers of the host.
     pub dns: Vec<IpAddr>,
 }
+
+/// Terminal addresses of a site that configures no pool. Has room for the most slots possible.
+// DECISION(2026-12-30): without pools, use a private IPv4 pool with NAT. Why: a new installation
+//   works without a routed prefix. Rejected: sharing the host's network (exposes its loopback
+//   services and bypasses the per-cage policy); NAT for configured pools (they may be routed).
+const PRIVATE_POOL: Prefix = Prefix {
+    address: IpAddr::V4(std::net::Ipv4Addr::new(10, 213, 0, 0)),
+    len: 19,
+};
 
 /// The effective configuration without any private value. Entries are sorted by name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -740,9 +752,12 @@ impl Raw {
             }
             Ok(Some(p))
         };
+        let nat = n.ipv4_pool.is_none() && n.ipv6_pool.is_none();
+        let ipv4_pool = pool("ipv4_pool", n.ipv4_pool, true)?;
         let network = Network {
-            ipv4_pool: pool("ipv4_pool", n.ipv4_pool, true)?,
+            ipv4_pool: if nat { Some(PRIVATE_POOL) } else { ipv4_pool },
             ipv6_pool: pool("ipv6_pool", n.ipv6_pool, false)?,
+            nat,
             dns: n.dns,
         };
         let in_pool = |a: &IpAddr| {
@@ -1044,6 +1059,18 @@ egress = { endpoint = "default", allow = ["0.0.0.0/0", "::/0"] }
         );
         fails("[network]\nipv4_pool = \"10.0.0.0/28\"", "too small");
         fails("[server]\nsecret = = 3", "line 2");
+    }
+
+    #[test]
+    fn only_sites_without_pools_use_nat() {
+        let network = |t: &str| with(&[("10.toml", t)]).unwrap().config.network;
+        let n = network("[runtime]\nslots = 4096");
+        assert!(n.nat && n.ipv4_pool == Some(PRIVATE_POOL) && n.ipv6_pool.is_none());
+        const { assert!((1u32 << (32 - PRIVATE_POOL.len)) >= 4096 + 3) };
+        let n = network("[network]\nipv4_pool = \"10.9.0.0/24\"");
+        assert!(!n.nat && n.ipv4_pool != Some(PRIVATE_POOL));
+        let n = network("[network]\nipv6_pool = \"fd00:9::/64\"");
+        assert!(!n.nat && n.ipv4_pool.is_none());
     }
 
     #[test]

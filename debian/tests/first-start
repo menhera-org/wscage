@@ -1,5 +1,5 @@
 #!/bin/sh
-# The state of a new installation: provisioned and running, but it admits nobody.
+# The state of a new installation: provisioned and serving, but no client key is enrolled.
 set -eux
 
 systemctl --quiet is-active wscaged
@@ -10,8 +10,8 @@ uuid=$(wscaged server-uuid)
 status() {
     curl --noproxy '*' -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:10987$1"
 }
-test "$(status "/.well-known/wscage/$uuid/status")" = 503
-test "$(status "/api/v1/wscage/$uuid/status")" = 503
+test "$(status "/.well-known/wscage/$uuid/status")" = 200
+test "$(status "/api/v1/wscage/$uuid/status")" = 200
 test "$(status /)" = 404
 
 # A repeated configuration changes neither the identity nor the settings.
@@ -24,11 +24,14 @@ test "$(cat /etc/wscaged.toml /var/lib/wscaged/host.wscage.priv | sha256sum)" = 
 ! dpkg -L wscage wscaged | grep /usr/local || exit 1
 ! readelf -lW /usr/bin/wscage | grep INTERP || exit 1
 
-# The client works, and strict preflight still reports the missing site settings.
+# An enrolled client gets a stream without any site settings.
 WSCAGE_HOME=$(mktemp -d)/new
 export WSCAGE_HOME
-wscage keygen | wscaged authorize-client
-! wscaged check || exit 1
 wscaged public-key | wscage trust-gateway "$uuid@127.0.0.1"
-! wscage proxy --no-tls "$uuid@127.0.0.1" 127.0.0.1:9 < /dev/null || exit 1
+key=$(wscage keygen)
+! wscage proxy --no-tls "$uuid@127.0.0.1" 127.0.0.1:10987 < /dev/null || exit 1
+echo "$key" | wscaged authorize-client
+wscaged check
+printf 'GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' |
+    wscage proxy --no-tls "$uuid@127.0.0.1" 127.0.0.1:10987 | grep 404
 systemctl --quiet is-active wscaged

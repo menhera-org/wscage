@@ -13,6 +13,15 @@ use wscaged_runtime::trusted::{self, Missing};
 const MARKER: &str = "/var/lib/wscaged/initialized";
 const HOST_KEY: &str = "/var/lib/wscaged/host.wscage.priv";
 const EXPORTS: &str = include_str!("exports-template.toml");
+/// Exported by default where they exist.
+const TOOL_DIRS: &[&str] = &[
+    "/usr/bin",
+    "/usr/lib",
+    "/usr/lib64",
+    "/usr/share",
+    "/etc/ssl/certs",
+    "/etc/alternatives",
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -206,21 +215,21 @@ const FIELDS: &[Field] = &[
         "ipv4_pool",
         Kind::Text,
         "",
-        "Network: routed IPv4 prefix for terminals (empty: set later)",
+        "Network: routed IPv4 prefix for terminals (both empty: private IPv4 addresses with NAT)",
     ),
     field(
         "network",
         "ipv6_pool",
         Kind::Text,
         "",
-        "Network: routed IPv6 prefix for terminals (empty: set later)",
+        "Network: routed IPv6 prefix for terminals (both empty: private IPv4 addresses with NAT)",
     ),
     field(
         "network",
         "dns",
         Kind::List,
         "",
-        "Network: resolver addresses for terminals (empty: set later)",
+        "Network: resolver addresses for terminals (empty: those of the host)",
     ),
     field(
         "profile",
@@ -323,6 +332,17 @@ impl Answers {
             host = at("deny_host"),
         )
     }
+}
+
+/// The first export manifest of this host.
+fn exports() -> String {
+    // A cage refuses sources with symbolic links in their path.
+    let real = |d: &&&str| {
+        let p = Path::new(d);
+        p.is_dir() && std::fs::canonicalize(p).is_ok_and(|c| c == p)
+    };
+    let entry = |d: &&str| format!("\n[[export]]\nsource = \"{d}\"\ndestination = \"{d}\"\n");
+    EXPORTS.to_string() + &TOOL_DIRS.iter().filter(real).map(entry).collect::<String>()
 }
 
 /// A TOML basic string.
@@ -649,7 +669,12 @@ pub fn run(base: &Path, unattended: bool) -> Res<()> {
     trusted::open_dir(&config::drop_in_dir(base), Missing::Create)?;
     site::initialize_revocations()?;
     // Each step keeps what an interrupted run already committed.
-    trusted::write(&c.runtime.export_manifest, EXPORTS.as_bytes(), 0o600, false)?;
+    trusted::write(
+        &c.runtime.export_manifest,
+        exports().as_bytes(),
+        0o600,
+        false,
+    )?;
     if key_file.as_deref() == Some(Path::new(HOST_KEY))
         && trusted::open(Path::new(HOST_KEY), true)?.is_none()
     {
@@ -684,8 +709,8 @@ fn report(result: &str, base: &Path, site: &Site) {
         println!("Still needed before 'wscaged check' can pass:");
         missing.iter().for_each(|m| println!("  {m}"));
         println!(
-            "Put these settings in {}/10-site.toml.",
-            config::drop_in_dir(base).display()
+            "List the host directories for terminals in {}.",
+            site.config.runtime.export_manifest.display()
         );
     }
     if site.clients.is_empty() {
@@ -720,7 +745,9 @@ mod tests {
         assert!(c.principals[0].profiles.contains("default") && !c.profiles[0].acl.deny_host);
         assert!(!a.render().contains("ipv4_pool"));
         assert_ne!(Answers::new().uuid, a.uuid);
-        wscaged_runtime::site::parse_exports(EXPORTS).unwrap();
+        assert!(c.network.nat && c.network.dns.is_empty());
+        let found = wscaged_runtime::site::parse_exports(&exports()).unwrap();
+        assert!(found.iter().any(|e| e.source == Path::new("/usr/bin")));
 
         a.values[PROFILE_NAME] = "ChatGPT dot".into();
         let set = |a: &mut Answers, k: &str, v: &str| {

@@ -27,7 +27,7 @@ if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
             echo "wscaged: the service is not running. Unless local policy prevents its start, see" >&2
             echo "  journalctl -u wscaged-check.service -u wscaged.service" >&2
         elif [ ! -e "$state/activated" ]; then
-            echo "wscaged: the service only answers status requests until the site settings are complete."
+            echo "wscaged: the service only answers status requests until /etc/wscaged/exports.toml has entries."
             echo "  See /usr/share/doc/wscaged/README.Debian."
         fi
     elif systemctl --quiet is-active wscaged.service; then

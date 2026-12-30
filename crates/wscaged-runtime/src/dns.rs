@@ -1,6 +1,7 @@
 //! A small A and AAAA client for sockets that the manager bound beforehand. It runs in an
 //! unprivileged one-shot process per lookup.
 
+use crate::config::Network;
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -157,9 +158,52 @@ pub fn servers(resolv_conf: &str) -> Vec<IpAddr> {
     resolv_conf.lines().filter_map(line).take(3).collect()
 }
 
+/// The resolvers for terminals: the configured ones, or those of the host at this moment.
+pub fn for_cages(n: &Network) -> Vec<IpAddr> {
+    if !n.dns.is_empty() {
+        return n.dns.clone();
+    }
+    // The second file has the upstream servers where the first names the stub of systemd-resolved.
+    ["/etc/resolv.conf", "/run/systemd/resolve/resolv.conf"]
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .map(|text| reachable(&text, n))
+        .find(|l| !l.is_empty())
+        .unwrap_or_default()
+}
+
+/// The servers of a resolver file that a cage with addresses from these pools can reach.
+fn reachable(resolv_conf: &str, n: &Network) -> Vec<IpAddr> {
+    let usable = |a: &IpAddr| {
+        !a.is_loopback()
+            && !a.is_unspecified()
+            && match a {
+                IpAddr::V4(_) => n.ipv4_pool.is_some(),
+                IpAddr::V6(a) => n.ipv6_pool.is_some() && !a.is_unicast_link_local(),
+            }
+    };
+    servers(resolv_conf).into_iter().filter(usable).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cages_get_only_reachable_resolvers() {
+        let text = "nameserver 127.0.0.53\nnameserver 192.0.2.53\nnameserver 2001:db8::53\n";
+        let mut n = Network {
+            ipv4_pool: Some("10.9.0.0/24".parse().unwrap()),
+            ..Network::default()
+        };
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        assert_eq!(reachable(text, &n), [ip("192.0.2.53")]);
+        n.ipv6_pool = Some("fd00:9::/64".parse().unwrap());
+        assert_eq!(reachable(text, &n), [ip("192.0.2.53"), ip("2001:db8::53")]);
+        assert!(reachable("nameserver 127.0.0.53\nnameserver fe80::1\n", &n).is_empty());
+        n.dns = vec![ip("192.0.2.1")];
+        assert_eq!(for_cages(&n), n.dns);
+    }
 
     fn reply(q: &[u8], flags: [u8; 2], records: &[(&[u8], u16, &[u8])]) -> Vec<u8> {
         let mut m = q.to_vec();

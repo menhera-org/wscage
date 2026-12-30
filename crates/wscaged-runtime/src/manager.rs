@@ -6,6 +6,7 @@ use crate::cage::{self, FromInit, Plan, ToInit};
 use crate::cgroup;
 use crate::config::{Config, Endpoint, Principal, Profile};
 use crate::dial::{self, Connected, Egress};
+use crate::dns;
 use crate::proto::*;
 use crate::role::{self, Accounts, log};
 use crate::site::{self, Purpose, RUN_DIR, STATE_DIR, Site};
@@ -296,7 +297,7 @@ impl Launch<'_> {
             exports: self.exports.to_vec(),
             shell: c.runtime.shell.clone(),
             addresses: slot::addresses(&c.network, e.slot),
-            dns: c.network.dns.clone(),
+            dns: dns::for_cages(&c.network),
             term: term.into(),
             cols,
             rows,
@@ -487,13 +488,17 @@ pub fn serve(base: &Path, roles: Roles) -> Res<()> {
     let mut terminal_fault = None;
     if awaiting_setup {
         terminal_fault = Some("awaiting site configuration".to_string());
-    } else if c.profiles.iter().any(|p| p.terminal) {
-        let free = matches!(slots[0], State::Free);
-        let probe = if free {
-            probe_terminal(&site, &root, &net, &egress, &boot)
-        } else {
-            Err("slot 0 is quarantined".into())
-        };
+    } else {
+        // Also without a terminal profile, because a reload can add one.
+        let probe = net.set_nat(&c.network).and_then(|()| {
+            if !c.profiles.iter().any(|p| p.terminal) {
+                Ok(())
+            } else if matches!(slots[0], State::Free) {
+                probe_terminal(&site, &root, &net, &egress, &boot)
+            } else {
+                Err("slot 0 is quarantined".into())
+            }
+        });
         if let Err(e) = probe {
             log("terminal-unavailable", &[("error", &e)]);
             terminal_fault = Some(e);
@@ -634,9 +639,21 @@ pub fn check(
     }
     let mut terminal = c.profiles.iter().any(|p| p.terminal);
     if terminal {
-        if let Err(e) = probe_terminal(&site, &root, &net, &egress, &slot::boot_id()?) {
+        let boot = slot::boot_id()?;
+        let probe = net
+            .set_nat(&c.network)
+            .and_then(|()| probe_terminal(&site, &root, &net, &egress, &boot));
+        net.clear_nat()?;
+        if let Err(e) = probe {
             notes.push(format!("DEGRADED: terminals: {e}"));
             terminal = false;
+        }
+        if dns::for_cages(&c.network).is_empty() {
+            notes.push(
+                "terminals cannot resolve names, because the host has no resolver that they can \
+                 reach; set network.dns"
+                    .into(),
+            );
         }
         let forwarding = |f: &str| std::fs::read_to_string(f).is_ok_and(|v| v.trim() != "0");
         for (pool, f) in [
@@ -2262,6 +2279,9 @@ impl Manager {
             if e.file_type().is_ok_and(|t| t.is_dir()) && e.file_name() != "manager" {
                 let _ = cgroup::remove(&e.path());
             }
+        }
+        if let Err(e) = self.net.clear_nat() {
+            log("nat-left-behind", &[("error", &e)]);
         }
         let _ = std::fs::remove_file(Path::new(RUN_DIR).join("control.sock"));
         log("stopped", &[("state", &STATE_DIR)]);

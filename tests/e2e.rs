@@ -58,6 +58,7 @@ fn main() {
         ("revocation", revocation),
         ("crashes", crashes),
         ("ssh", ssh),
+        ("translation", translation),
         ("systemd", systemd),
     ];
     for (name, step) in steps {
@@ -363,23 +364,16 @@ fn setup_and_check(t: &mut Test) {
         )
     };
     let before = files();
-    assert!(first.contains("Installed.") && first.contains("Still needed"));
+    assert!(first.contains("Installed.") && !first.contains("Still needed"));
     assert!(ok("wscaged", &["setup", "-n"]).contains("nothing was changed"));
     assert_eq!(files(), before);
-    fails("wscaged", &["check"], "unfinished");
-
+    // The defaults suffice, and an empty manifest does not.
+    assert_eq!(ok("wscaged", &["check"]), "The check passed.\n");
+    assert_clean();
     let exports = fs::read_to_string("/etc/wscaged/exports.toml").unwrap();
-    let mut active = String::new();
-    for l in exports.lines() {
-        let l = l.strip_prefix("# ").unwrap_or(l);
-        if ["[[export]]", "source =", "destination ="]
-            .iter()
-            .any(|p| l.starts_with(p))
-        {
-            active += &format!("{l}\n");
-        }
-    }
-    fs::write("/etc/wscaged/exports.toml", active).unwrap();
+    fs::write("/etc/wscaged/exports.toml", "").unwrap();
+    fails("wscaged", &["check"], "unfinished");
+    fs::write("/etc/wscaged/exports.toml", exports).unwrap();
     drop_in(
         "10-site.toml",
         &format!(
@@ -715,6 +709,32 @@ fn ssh(t: &mut Test) {
     assert!(fs::read("/root/blob-copied").unwrap() == blob());
     let pid = fs::read_to_string("/run/sshd-e2e.pid").unwrap();
     ok("kill", &[pid.trim()]);
+}
+
+/// Without pools and resolvers, terminals use a private pool with NAT and the host's resolver.
+fn translation(t: &mut Test) {
+    // The peer has a route back to the host. Without translation its answers would arrive.
+    let route = "-n up route add blackhole 10.213.0.0/19";
+    ok("ip", &route.split(' ').collect::<Vec<_>>());
+    let site = format!("{DROP_INS}/10-site.toml");
+    let text = fs::read_to_string(&site).unwrap();
+    fs::remove_file(&site).unwrap();
+    fails("wscaged", &["reload"], "restart");
+    t.stop();
+    t.serve();
+    let (status, out) = shell(
+        &format!("--no-tls {}", t.gateway),
+        "getent ahostsv4 target.test | head -1\n\
+         exec 3<>/dev/tcp/198.51.100.2/7001; head -c 3 <&3\nexit 6\n",
+    );
+    assert!(
+        out.contains("198.51.100.2 ") && out.contains("hi\n"),
+        "{out}"
+    );
+    assert_eq!(status, 6, "{out}");
+    drop_in("10-site.toml", &text);
+    t.stop();
+    t.serve();
 }
 
 fn systemd(t: &mut Test) {
