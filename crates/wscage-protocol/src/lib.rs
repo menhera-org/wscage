@@ -21,8 +21,13 @@ pub mod record;
 pub mod secret;
 pub mod suite;
 
-/// WebSocket subprotocol, and the domain-separation label of the whole transcript.
+/// Domain-separation label of the whole transcript. Pins contain it too, so it never changes. Clients
+/// up to 0.1.1 also offer it as the WebSocket subprotocol.
 pub const PROTOCOL: &str = "wscage.v2";
+// DECISION(2026-12-29): a generic name that other software uses as well. Why: HTTP metadata should
+//   not identify wscage. Rejected: wscage.v2 and names with our domain (they identify it).
+/// WebSocket subprotocol. The handshake inside the WebSocket identifies the real protocol.
+pub const SUBPROTOCOL: &str = "binary";
 /// Largest binary WebSocket message on the wire.
 pub const MAX_WIRE: usize = 65_536;
 /// Largest handshake message.

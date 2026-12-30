@@ -1,7 +1,7 @@
 # wscage and wscaged
 
 **Disposable Linux terminals and TCP forwarding over untrusted WebSockets**  
-Revision 22 · 29 December 2026 · Coding agent handoff and protocol proposal
+Revision 23 · 29 December 2026 · Coding agent handoff and protocol proposal
 
 The Rust client and server mutually authenticate a fresh hybrid key exchange. From the first identity proof onward, they exchange only AEAD-protected binary CBOR records, whether the transport is WSS or explicitly selected plain WS. Each terminal stream gets one unprivileged shell, a private PTY and disposable storage. Each TCP stream connects to a client-supplied hostname or IP address and TCP port. A profile can enable multiple independent streams on one authenticated connection.
 
@@ -13,7 +13,7 @@ The Rust client and server mutually authenticate a fresh hybrid key exchange. Fr
 
 **Daemon default** · `http://127.0.0.1:10987` · HTTP/1.1 only
 
-**Public endpoint** · `wss://<authority>/.well-known/wscage/<SERVER_UUID>/ws` · **Subprotocol** · `wscage.v2`
+**Public endpoint** · `wss://<authority>/.well-known/wscage/<SERVER_UUID>/ws` · **Subprotocol** · `binary`
 
 **Security status.** This is a new application protocol. Independent review of its handshake and record layer remains necessary. For protection against an active HTTPS terminator on the first connection, provision the gateway pin over an independent channel. Unverified first-use trust cannot establish the initial peer's identity.
 
@@ -364,7 +364,7 @@ The standard path for this project is `/.well-known/wscage/<SERVER_UUID>/ws`. Th
 
 The gateway serves the same routes under `/api/v1/wscage/<SERVER_UUID>/`, for sites that cannot publish `/.well-known/`. The global client option `--use-api` selects that prefix for an address or named gateway with a standard path, and keeps the query. It is an error for a custom path. The client never tries the other prefix on its own. The prefix has no effect on pins or identities. A mux attachment must match the broker's path.
 
-Select exactly one of `authority` and `url` per named client gateway. With `authority`, construct the default path and choose WSS unless `--no-tls` is present. With `url`, preserve the supplied scheme, explicit port, path and query. Apply the client port table when a port is omitted. Both forms require a separate `server_uuid`. If an explicit URL uses the reserved `/.well-known/wscage/` or `/api/v1/wscage/` namespace, require the exact expected UUID and `ws` suffix. Reject conflicting paths locally. Always require the WebSocket subprotocol `wscage.v2`.
+Select exactly one of `authority` and `url` per named client gateway. With `authority`, construct the default path and choose WSS unless `--no-tls` is present. With `url`, preserve the supplied scheme, explicit port, path and query. Apply the client port table when a port is omitted. Both forms require a separate `server_uuid`. If an explicit URL uses the reserved `/.well-known/wscage/` or `/api/v1/wscage/` namespace, require the exact expected UUID and `ws` suffix. Reject conflicting paths locally. Always require the WebSocket subprotocol `binary`.
 
 A custom external route is possible behind a reverse proxy. For example, replacing the `authority` line in `[gateways.operations]` with `url = "wss://edge.example.org:8443/a//b%2Fc?x=1&x=2&empty=&q=a+b%23"` sends the exact request target `/a//b%2Fc?x=1&x=2&empty=&q=a+b%23`. The proxy must rewrite it to the specific server's canonical WebSocket path. The standalone daemon has no custom-path or wildcard handler.
 
@@ -555,7 +555,7 @@ For each TLS ingress the manager uses the ingress socket setup process to bind b
 | HTTP/2 over TLS, ALPN `h2` | RFC 8441 Extended CONNECT, after the server advertises support | 200 on that stream |
 | HTTP/3 over QUIC, ALPN `h3` | RFC 9220 Extended CONNECT, after the server advertises support | 200 on that bidirectional request stream |
 
-For HTTP/2 and HTTP/3, advertise `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1` in each protocol's own settings. The client waits for this before sending `:method = CONNECT`, `:protocol = websocket`, `:scheme = https`, the intended `:authority` and the exact request target in `:path`. Require WebSocket version 13. Omit Connection, Upgrade, Sec-WebSocket-Key and Sec-WebSocket-Accept on these transports. Require the offered and selected subprotocol `wscage.v2` in all three modes. Reject ordinary CONNECT tunnels. A WebSocket handshake cannot name a TCP destination.
+For HTTP/2 and HTTP/3, advertise `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1` in each protocol's own settings. The client waits for this before sending `:method = CONNECT`, `:protocol = websocket`, `:scheme = https`, the intended `:authority` and the exact request target in `:path`. Require WebSocket version 13. Omit Connection, Upgrade, Sec-WebSocket-Key and Sec-WebSocket-Accept on these transports. Require the offered and selected subprotocol `binary` in all three modes. This generic name keeps HTTP metadata from identifying wscage, so the client offers no other. The gateway also accepts and selects `wscage.v2`, the name that clients up to 0.1.1 offer. The transcript label stays `wscage.v2` in both cases. Reject ordinary CONNECT tunnels. A WebSocket handshake cannot name a TCP destination.
 
 Carry RFC 6455 frames in the ordered stream after establishment. HTTP DATA boundaries and QUIC packets are independent of WebSocket frames and CBOR messages. Keep client masking, size limits and binary-only rules. All three transports implement the same raw-path matching, status, metrics, signed handshake and AEAD protocol. Apply the existing 404 rule to any valid request for another path before considering a WebSocket open.
 
@@ -573,7 +573,7 @@ Compare the raw, case-sensitive path bytes before the first literal `?`. The que
 
 | Exact path | Request | Result |
 |---|---|---|
-| `/.well-known/wscage/<SERVER_UUID>/ws` | Valid HTTP/1.1 WebSocket GET offering `wscage.v2` | 101 and the native binary handshake, subject to admission limits |
+| `/.well-known/wscage/<SERVER_UUID>/ws` | Valid HTTP/1.1 WebSocket GET offering `binary` | 101 and the native binary handshake, subject to admission limits |
 | `/.well-known/wscage/<SERVER_UUID>/ws` | Valid HTTP/2 or HTTP/3 WebSocket Extended CONNECT | 200 on that stream, then the same native binary handshake |
 | `/.well-known/wscage/<SERVER_UUID>/ws` | Ordinary GET | HTTP/1.1 returns 426 with `Upgrade: websocket` and `Connection: Upgrade`. HTTP/2 and HTTP/3 return 405 with `Allow: CONNECT`. Reject malformed WebSocket opens or incompatible subprotocols with 400. |
 | `/.well-known/wscage/<SERVER_UUID>/status` | GET | A JSON snapshot with the selected profile’s status and the gateway signing public keys |

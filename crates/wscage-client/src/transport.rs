@@ -18,7 +18,7 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::handshake::client::generate_key;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
-use wscage_protocol::{MAX_WIRE, PROTOCOL};
+use wscage_protocol::{MAX_WIRE, SUBPROTOCOL};
 
 type Res<T> = Result<T, String>;
 pub type Ws = WebSocketStream<Box<dyn Io>>;
@@ -287,7 +287,7 @@ async fn http1(mut s: Box<dyn Io>, ep: &Endpoint) -> Res<Ws> {
     let key = generate_key();
     let req = format!(
         "GET {} HTTP/1.1\r\nHost: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
-         Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: {PROTOCOL}\r\n\r\n",
+         Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: {SUBPROTOCOL}\r\n\r\n",
         ep.target,
         ep.http_authority()
     );
@@ -319,7 +319,7 @@ async fn http1(mut s: Box<dyn Io>, ep: &Endpoint) -> Res<Ws> {
                 .any(|t| t.trim().eq_ignore_ascii_case("upgrade"))
         })
         && get("sec-websocket-accept") == Some(&derive_accept_key(key.as_bytes()))
-        && get("sec-websocket-protocol") == Some(PROTOCOL)
+        && get("sec-websocket-protocol") == Some(SUBPROTOCOL)
         && !res
             .headers
             .iter()
@@ -345,7 +345,7 @@ fn extended_connect(ep: &Endpoint) -> Res<http::request::Builder> {
         .method(http::Method::CONNECT)
         .uri(uri)
         .header("sec-websocket-version", "13")
-        .header("sec-websocket-protocol", PROTOCOL))
+        .header("sec-websocket-protocol", SUBPROTOCOL))
 }
 
 fn check_response<T>(res: &http::Response<T>) -> Res<()> {
@@ -355,7 +355,7 @@ fn check_response<T>(res: &http::Response<T>) -> Res<()> {
     let h = res.headers();
     let proto = h
         .get("sec-websocket-protocol")
-        .is_some_and(|p| p == PROTOCOL);
+        .is_some_and(|p| p == SUBPROTOCOL);
     if !proto || h.contains_key("sec-websocket-extensions") {
         return Err("the gateway sent an invalid WebSocket response".into());
     }

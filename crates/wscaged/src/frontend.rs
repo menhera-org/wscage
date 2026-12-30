@@ -20,7 +20,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Role, WebSocketConfig};
-use wscage_protocol::{MAX_WIRE, PROTOCOL};
+use wscage_protocol::{MAX_WIRE, PROTOCOL, SUBPROTOCOL};
 use wscaged_linux::{Context as _, Res, ipc};
 use wscaged_runtime::manager::FrontendStart;
 use wscaged_runtime::proto::{Begin, FromFrontend, ToFrontend};
@@ -375,6 +375,13 @@ fn has_token(values: &[&[u8]], token: &str) -> bool {
     list.any(|t| t.trim().eq_ignore_ascii_case(token))
 }
 
+/// Selects one of the offered subprotocols. Clients up to 0.1.1 offer only the second name.
+fn subprotocol(offers: &[&[u8]]) -> Option<&'static str> {
+    [SUBPROTOCOL, PROTOCOL]
+        .into_iter()
+        .find(|p| has_token(offers, p))
+}
+
 fn is_websocket_key(k: &[u8]) -> bool {
     // 16 bytes in canonical padded Base64: 22 digits, the last one with four zero bits.
     k.len() == 24
@@ -419,11 +426,12 @@ async fn http1_requests(shared: &Shared, s: &mut Box<dyn Io>, peer: IpAddr) -> O
         let connection = all("connection");
         let key = all("sec-websocket-key");
         let upgrade = has_token(&all("upgrade"), "websocket");
+        let selected = subprotocol(&all("sec-websocket-protocol"));
         let valid = upgrade
             && has_token(&connection, "upgrade")
             && matches!(&key[..], [k] if is_websocket_key(k))
             && all("sec-websocket-version") == [b"13"]
-            && has_token(&all("sec-websocket-protocol"), PROTOCOL)
+            && selected.is_some()
             && !body;
         let method = req.method.unwrap_or_default();
         let request = Request {
@@ -440,10 +448,11 @@ async fn http1_requests(shared: &Shared, s: &mut Box<dyn Io>, peer: IpAddr) -> O
                 let Some(data) = shared.begin(uuid, peer).await.filter(|_| buf.is_empty()) else {
                     return respond(s, Reply::error(503), false, true).await;
                 };
+                let selected = selected?;
                 let accept = derive_accept_key(key[0]);
                 let head = format!(
                     "HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\n\
-                     sec-websocket-accept: {accept}\r\nsec-websocket-protocol: {PROTOCOL}\r\n\r\n"
+                     sec-websocket-accept: {accept}\r\nsec-websocket-protocol: {selected}\r\n\r\n"
                 );
                 s.write_all(head.as_bytes()).await.ok()?;
                 s.flush().await.ok()?;
@@ -465,12 +474,13 @@ async fn http1_requests(shared: &Shared, s: &mut Box<dyn Io>, peer: IpAddr) -> O
 // ---- HTTP/2 and HTTP/3 ----
 
 /// Applies the routes to a request with `:method`, `:path` and, for a WebSocket, `:protocol`.
+/// Returns the profile and the selected subprotocol.
 fn multiplexed<B>(
     shared: &Shared,
     peer: IpAddr,
     r: &http::Request<B>,
     protocol: Option<&str>,
-) -> Result<Uuid, Reply> {
+) -> Result<(Uuid, &'static str), Reply> {
     let h = r.headers();
     let one = |name: &str| {
         let mut v = h.get_all(name).iter();
@@ -490,7 +500,8 @@ fn multiplexed<B>(
         "sec-websocket-accept",
     ];
     let opening = protocol == Some("websocket");
-    shared.route(&Request {
+    let selected = subprotocol(&offers);
+    let uuid = shared.route(&Request {
         version: Version::Multiplexed,
         peer,
         method: r.method().as_str(),
@@ -499,9 +510,10 @@ fn multiplexed<B>(
         valid: opening
             && r.uri().scheme_str() == Some("https")
             && one("sec-websocket-version") == Some(b"13")
-            && has_token(&offers, PROTOCOL)
+            && selected.is_some()
             && !forbidden.iter().any(|f| h.contains_key(*f)),
-    })
+    })?;
+    Ok((uuid, selected.ok_or_else(|| Reply::error(400))?))
 }
 
 fn response(r: &Reply) -> http::Response<()> {
@@ -514,9 +526,9 @@ fn response(r: &Reply) -> http::Response<()> {
     b.body(()).expect("constant names and plain values")
 }
 
-fn opened() -> http::Response<()> {
+fn opened(selected: &str) -> http::Response<()> {
     http::Response::builder()
-        .header("sec-websocket-protocol", PROTOCOL)
+        .header("sec-websocket-protocol", selected)
         .body(())
         .expect("constant")
 }
@@ -581,14 +593,14 @@ async fn http2_request(
         }
         Some(())
     };
-    let uuid = match multiplexed(shared, peer, &req, protocol.as_deref()) {
+    let (uuid, selected) = match multiplexed(shared, peer, &req, protocol.as_deref()) {
         Ok(u) => u,
         Err(r) => return answer(&mut respond, r),
     };
     let Some(data) = shared.begin(uuid, peer).await else {
         return answer(&mut respond, Reply::error(503));
     };
-    let mut tx = respond.send_response(opened(), false).ok()?;
+    let mut tx = respond.send_response(opened(selected), false).ok()?;
     let mut rx = req.into_body();
     let (ours, theirs) = tokio::io::duplex(MAX_WIRE);
     let (mut from_ws, mut to_ws) = tokio::io::split(theirs);
@@ -711,13 +723,14 @@ async fn http3_request(
         &req,
         websocket_protocol.then_some("websocket"),
     ) {
-        Ok(uuid) => shared
+        Ok((uuid, selected)) => shared
             .begin(uuid, peer)
             .await
+            .map(|data| (data, selected))
             .ok_or_else(|| Reply::error(503)),
         Err(r) => Err(r),
     };
-    let data = match opened_data {
+    let (data, selected) = match opened_data {
         Ok(d) => d,
         Err(r) => {
             s.send_response(response(&r)).await.ok()?;
@@ -727,7 +740,7 @@ async fn http3_request(
             return s.finish().await.ok();
         }
     };
-    s.send_response(opened()).await.ok()?;
+    s.send_response(opened(selected)).await.ok()?;
     let (mut tx, mut rx) = s.split();
     let (ours, theirs) = tokio::io::duplex(MAX_WIRE);
     let (mut from_ws, mut to_ws) = tokio::io::split(theirs);

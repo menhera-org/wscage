@@ -60,7 +60,10 @@ wscage --no-tls <UUID>@127.0.0.1
 ```
 
 The gateway serves `/.well-known/wscage/<UUID>/` and `/api/v1/wscage/<UUID>/` alike. The client asks
-for the first, or for the second with `--use-api`, which needs `wscaged` 0.1.2 or later.
+for the first, or for the second with `--use-api`.
+
+Clients from 0.1.2 on need `wscaged` 0.1.2 or later. Upgrade gateways first; they still accept older
+clients.
 
 In `~/.ssh/config`:
 

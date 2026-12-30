@@ -17,7 +17,9 @@ The composition is new and has had no independent review.
 
 ## Compatibility
 
-- The WebSocket subprotocol is `wscage.v2`. It is also the domain-separation label of the transcript.
+- The WebSocket subprotocol is `binary`, a generic name that does not identify wscage. Gateways also
+  accept `wscage.v2`, which clients up to 0.1.1 offer.
+- The domain-separation label of the transcript is `wscage.v2`, whichever subprotocol is selected.
 - Every message has exactly one encoding, in deterministic CBOR (RFC 8949). Decoders reject all
   others, so a new field or opcode needs a new protocol version.
 - There is no negotiation of algorithms. A change needs a new suite number, and a peer that does not

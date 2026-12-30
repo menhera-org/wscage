@@ -76,6 +76,9 @@ Clients use the first unless they pass `--use-api`. Two more paths below each pr
 `metrics`, are for monitoring. If the public should not see them, do not forward them for either prefix.
 Versions before 0.1.2 serve only the first prefix, so check existing proxy rules when you upgrade.
 
+Upgrade gateways to 0.1.2 before clients. Clients from 0.1.2 on use the WebSocket subprotocol `binary`,
+which older gateways refuse with status 400. A 0.1.2 gateway still accepts older clients.
+
 `wscaged` can also serve HTTPS with HTTP/1.1, HTTP/2 and HTTP/3 itself, see `examples/50-tls.toml`.
 After a renewal of the certificate, run `systemctl reload wscaged`. Existing connections continue.
 

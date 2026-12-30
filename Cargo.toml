@@ -13,7 +13,7 @@ repository = "https://github.com/menhera-org/wscage"
 authors = ["metastable-void <mori@menhera.ad.jp>"]
 
 [workspace.dependencies]
-wscage-protocol = { version = "0.1.0", path = "crates/wscage-protocol" }
+wscage-protocol = { version = "0.1.1", path = "crates/wscage-protocol" }
 wscage-client = { version = "0.1.2", path = "crates/wscage-client" }
 wscaged = { version = "0.1.2", path = "crates/wscaged", default-features = false }
 wscaged-runtime = { version = "0.1.0", path = "crates/wscaged-runtime" }
